@@ -1,14 +1,18 @@
-# VitaShade 0.2
+# VitaShade
 
 A pull-down Quick settings panel for a handheld PS Vita running taiHEN. This is an experimental kernel plugin. Back up your active configuration before installing.
 
-![First page with sample values](preview.png)
+![VitaShade 0.3.1 demo showing all five pages, CPU profiles, battery details and style controls](preview.gif)
+
+**Development preview · v0.3.1** — Swipe between five compact pages with 20 controls. The animation uses sample readings. The full-screen grid and Edit button were removed to improve performance.
+
+**Backup release · v0.2** — The downloadable backup and source on this branch have two pages. The screenshot below shows the second page of that version.
 
 ![Second page with sample values](more.png)
 
 ## Optional server plugins for v0.3
 
-The v0.2 backup release has no server tiles. The upcoming v0.3 controls two separately installed services. VitaShade does **not** include either server. Both are optional for the rest of the panel.
+The v0.2 backup release has no server tiles. The v0.3 series controls two separately installed services. VitaShade does **not** include either server. Both are optional for the rest of the panel.
 
 | Tile | Required installation | What the tile does |
 | --- | --- | --- |
@@ -17,7 +21,7 @@ The v0.2 backup release has no server tiles. The upcoming v0.3 controls two sepa
 
 Use the server's own installation instructions. Keep an existing installation in place. Missing or incompatible helpers can make a tile unavailable. A second tap confirms a server change. Stopping a server can interrupt transfers or disconnect your current session. FTP is unencrypted, so use it only on a trusted network. VitaShade does not change the servers’ startup configuration, credentials or authentication settings.
 
-## Using the panel
+## Using the v0.2 panel
 
 Start with one finger at the top edge, drag straight down about a fifth of the screen, then lift. A short pull springs back. Swipe the handle up, tap below the panel or tap × to dismiss. The panel closes after 20 seconds without input. A game can continue running underneath.
 

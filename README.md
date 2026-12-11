@@ -6,6 +6,17 @@ A pull-down Quick settings panel for a handheld PS Vita running taiHEN. This is 
 
 ![Second page with sample values](more.png)
 
+## Optional server plugins for v0.3
+
+The v0.2 backup release has no server tiles. The upcoming v0.3 controls two separately installed services. VitaShade does **not** include either server. Both are optional for the rest of the panel.
+
+| Tile | Required installation | What the tile does |
+| --- | --- | --- |
+| FTP server | [ftpeverywhere](https://github.com/teakhanirons/ftpeverywhere) at `ur0:tai/ftpeverywhere.suprx` | Shows the Vita’s local address and default FTP port 1337. Starts or stops the shell module for this session. |
+| SSH server | VitaSSH with its background service, kernel helper and matching `ur0:tai/vitassh_ctl.suprx` control module (control ABI 0x138) | Shows the local address and reported port. Requests a listener start or stop through VitaSSH. |
+
+Use the server's own installation instructions. Keep an existing installation in place. Missing or incompatible helpers can make a tile unavailable. A second tap confirms a server change. Stopping a server can interrupt transfers or disconnect your current session. FTP is unencrypted, so use it only on a trusted network. VitaShade does not change the servers’ startup configuration, credentials or authentication settings.
+
 ## Using the panel
 
 Start with one finger at the top edge, drag straight down about a fifth of the screen, then lift. A short pull springs back. Swipe the handle up, tap below the panel or tap × to dismiss. The panel closes after 20 seconds without input. A game can continue running underneath.

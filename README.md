@@ -1,0 +1,52 @@
+# VitaShade 0.2
+
+A pull-down Quick settings panel for a handheld PS Vita running taiHEN. This is an experimental kernel plugin. Back up your active configuration before installing.
+
+![First page with sample values](preview.png)
+
+![Second page with sample values](more.png)
+
+## Using the panel
+
+Start with one finger at the top edge, drag straight down about a fifth of the screen, then lift. A short pull springs back. Swipe the handle up, tap below the panel or tap × to dismiss. The panel closes after 20 seconds without input. A game can continue running underneath.
+
+Swipe left across the tiles to reach page two. Swipe right to go back. The sliders stay in place. The two dots show which page is active. Each new pull starts on page one. Holding PS still opens the system Quick Menu.
+
+### Page one
+
+* **Sound** mutes and restores the previous volume. The slider uses the Vita's 0–30 scale and honors AVLS.
+* **Dim** lowers brightness to at most 8%. Tap again to restore your previous level. Dragging the brightness slider sets a new level.
+* **Keep awake** cycles through 5 min, 15 min, 30 min, 1 hour, 2 hours and Off. Each tap starts the new duration. Hold for about a second and release to switch it off early. The timer continues when the panel closes.
+* **Sleep** requires a second tap within four seconds.
+* The clock uses local 24-hour time. Battery is sampled on opening. An unavailable volume and missing clock indicate that the shell helper has not connected.
+
+### Page two
+
+* **Airplane mode** takes two taps within four seconds. Enabling it can disconnect Wi-Fi and SSH.
+* **Bluetooth** toggles the Bluetooth setting. Turn off Airplane mode first.
+* **Reboot** and **Power off** each need a tap, then a separate hold on the same tile within four seconds. When the progress bar fills and the label changes to Release, lift your finger. Sliding away cancels the action. Save any game progress first.
+
+The radio tiles read the Vita’s [flight_mode and bt_enable settings](https://www.psdevwiki.com/vita/Talk%3ARegistry). They re-read the values after a write and show Try again if the update fails. The labels reflect the system settings, not an independent measurement of radio activity.
+
+## Manual installation
+
+1. Copy both plugin files into `ur0:tai/`. Disable previous swipe-menu entries first.
+2. Merge the paths in [config-snippet.txt](config-snippet.txt) under the matching headers in the active taiHEN config. Place VitaShade.skprx under `*KERNEL` and VitaShadeAudio.suprx under `*main`. Keep existing sections and unrelated plugins.
+3. Reboot. Check LiveArea first. Test a normal PS tap and then a long hold.
+4. To uninstall, remove both VitaShade paths and reboot before deleting the binaries. No patch to Sony's menu files needs reversing.
+
+## Troubleshooting
+
+* Startup diagnostics are in `ur0:data/VitaShade.log` and `ur0:data/VitaShadeAudio.log`. The first file records initial touch detection, radio settings and up to four panel openings and closings. It does not store touch coordinates.
+* During the first three minutes after boot, creating an empty `ur0:data/VitaShade.preview` file requests a one-time test pull. It exercises the panel without generating input in another app. It cannot verify the physical touch sensor.
+* A boot guard uses `ur0:data/VitaShade.pending`. After 30 seconds of normal startup the plugin removes it. If startup is interrupted and the marker remains, VitaShade skips loading on the next boot. Resolve any plugin conflict, then remove the marker to retry.
+* If startup fails, hold L while booting to skip plugins on supported taiHEN setups. Remove both VitaShade entries from the active config and reboot.
+* Rendering requires fresh display frames. Static screens, other overlays, compatibility modes, lock screens and games that handle touch differently may behave differently. Input capture times out if drawing stops. The initiating contact can reach an app before the downward motion is recognized.
+
+## Build from source
+
+Install [VitaSDK](https://vitasdk.org/) with taiHEN stubs, CMake and Make. Set VITASDK if it is not installed at ~/vitasdk. Run `./build.sh` for both plugin files in build/. Use `./package.sh` to run tests, build and generate VitaShade.zip. Run `./test.sh` with Clang or GCC and address and undefined-behavior sanitizers installed. Tests cover gestures, settings, confirmation gestures, timer expiry and pixels. They cannot test firmware hooks.
+
+The letter and icon masks are included. Optional preview regeneration uses Pillow with `./test.sh preview`. Set PYTHON to the desired interpreter. To regenerate src/art.h, run `python3 tools/art.py` with Pillow and internet access. That script verifies the Lato Bold source by SHA-256. See [the Lato license](tools/Lato-OFL.txt).
+
+Technical references include [VitaSDK headers](https://github.com/vitasdk/vita-headers), [reVita](https://github.com/MERLev/reVita), [PSVshell](https://github.com/Electry/PSVshell) and [Quick Menu Plus](https://github.com/psv-plugins-archive/QuickMenuPlus), [VitaShell power actions](https://github.com/TheOfficialFloW/VitaShell/blob/master/settings.c) and [vitaQmBluetooth](https://github.com/Robpol86/vitaQmBluetooth).

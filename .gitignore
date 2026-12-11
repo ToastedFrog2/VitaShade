@@ -1,0 +1,5 @@
+build/
+*.suprx
+*.skprx
+*.zip
+.DS_Store

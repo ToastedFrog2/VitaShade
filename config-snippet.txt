@@ -1,0 +1,6 @@
+# Merge the two paths into your existing taiHEN sections.
+*KERNEL
+ur0:tai/VitaShade.skprx
+
+*main
+ur0:tai/VitaShadeAudio.suprx

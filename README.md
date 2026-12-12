@@ -96,26 +96,6 @@ The 500 MHz option requires the [LOLIcon](https://github.com/dots-tb/LOLIcon) ke
 * **Sleep** requires a second tap within four seconds.
 * **Settings** opens the system settings app. Hold Settings for the experimental **Restart shell** request, then tap twice to confirm. Save your work first. This uses the [Recovery Menu launch request](https://github.com/DrinkingSubset/PS-Vita-Recovery-Menu-Project/blob/main/source/menu.c) from LiveArea. Firmware may reject or ignore it. It does not force-quit the shell or reboot the device.
 
-## Troubleshooting
-
-* If only the clock and volume are missing, check the `VitaShadeAudio.suprx` path under `*main`.
-* To uninstall, remove the two VitaShade paths from `config.txt`, save and reboot, then delete both plugin files.
-* Startup diagnostics are in `ur0:data/VitaShade.log` and `ur0:data/VitaShadeAudio.log`. For a one-time performance check, create an empty `ur0:data/VitaShade.benchmark` before reboot. Within three minutes, open the first page and leave it still for six seconds. The plugin removes the marker at startup and logs direct and cached frame submission rates (hundredths of FPS) and average paint times (microseconds). These measurements cover the overlay only. The first file records initial touch detection, radio settings and up to four panel openings and closings. It does not store touch coordinates.
-* During the first three minutes after boot, creating an empty `ur0:data/VitaShade.preview` file requests a one-time test pull. It exercises the panel without generating input in another app. It cannot verify the physical touch sensor.
-* A boot guard uses `ur0:data/VitaShade.pending`. After 30 seconds of normal startup the plugin removes it. If startup is interrupted and the marker remains, VitaShade skips loading on the next boot. Resolve any plugin conflict, then remove the marker to retry.
-* If startup fails, hold L while booting to skip plugins on supported taiHEN setups. Restore your `config.txt` backup or remove only the two VitaShade paths. Save and restart.
-* Rendering requires fresh display frames. Static screens, other overlays, compatibility modes, lock screens and games that handle touch differently may behave differently. Input capture times out if drawing stops. The initiating contact can reach an app before the downward motion is recognized.
-
-## Build from source
-
-This section is for developers. For a first installation, use the [prebuilt ZIP and installation guide](#manual-installation).
-
-Install [VitaSDK](https://vitasdk.org/) with taiHEN stubs, CMake and Make. Set VITASDK if it is not installed at ~/vitasdk. Run `./build.sh` for both plugin files in build/. Use `./package.sh` to run tests, build and generate VitaShade.zip. Run `./test.sh` with Clang or GCC and address and undefined-behavior sanitizers installed. Tests cover gestures, settings, clock changes against a simulated driver, 12-hour time, FPS statistics, timers and rendering. They cannot test firmware hooks.
-
-The letter and icon masks are included. Optional preview regeneration uses Pillow with `./test.sh preview`. Set PYTHON to the desired interpreter. To regenerate src/art.h, run `python3 tools/art.py` with Pillow and internet access. That script verifies the Lato Bold source by SHA-256. See [the Lato license](tools/Lato-OFL.txt).
-
-Technical references include [VitaSDK headers](https://github.com/vitasdk/vita-headers), [reVita](https://github.com/MERLev/reVita), [PSVshell](https://github.com/Electry/PSVshell) and [Quick Menu Plus](https://github.com/psv-plugins-archive/QuickMenuPlus), [VitaShell power actions](https://github.com/TheOfficialFloW/VitaShell/blob/master/settings.c) and [vitaQmBluetooth](https://github.com/Robpol86/vitaQmBluetooth).
-
 ## Support
 
 ❤️ If you'd like to support my work, [donate on Ko-fi](https://ko-fi.com/toastedfrog).

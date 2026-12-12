@@ -4,17 +4,17 @@
 
 A pull-down Quick settings panel for a handheld PS Vita running taiHEN. This is an experimental kernel plugin. Back up your active configuration before installing.
 
-![VitaShade 0.3.1 demo showing all five pages, CPU profiles, battery details and style controls](preview.gif)
+![VitaShade 0.4 on LiveArea showing all five pages, CPU and GPU tuning, FPS stats, battery details and themes](preview.gif)
 
-**Development preview · v0.3.1** — Swipe between five compact pages with 20 controls. The animation uses sample readings. The full-screen grid and Edit button were removed to improve performance.
+**Development preview · v0.4** — Swipe through five pages, tune CPU and GPU speeds, and check session FPS stats. The demo shows the larger menus and 12-hour clock with sample readings. The 500 MHz option requires [LOLIcon](https://github.com/dots-tb/LOLIcon).
 
 **Backup release · v0.2** — The downloadable backup and source on this branch have two pages. The screenshot below shows the second page of that version.
 
 ![Second page with sample values](more.png)
 
-## Optional server plugins for v0.3
+## Optional server plugins for the development preview
 
-The v0.2 backup release has no server tiles. The v0.3 series controls two separately installed services. VitaShade does **not** include either server. Both are optional for the rest of the panel.
+The v0.2 backup release has no server tiles. The development build controls two separately installed services. VitaShade does **not** include either server. Both are optional for the rest of the panel.
 
 | Tile | Required installation | What the tile does |
 | --- | --- | --- |

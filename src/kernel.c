@@ -55,7 +55,7 @@ static PanelCache cache;
 static SceUID canvas_id=-1;
 static uint32_t *canvas;
 static bool tried_canvas;
-static atomic_int measure,uncached;
+static atomic_int measure,uncached,check_idle;
 static atomic_uint paint_us;
 static void manage_canvas(bool show) {
     if(!show) {
@@ -245,7 +245,8 @@ static int frame(int head,int index,const SceDisplayFrameBuf *fb,int sync) {
     bool drawing=atomic_load_explicit(&visible,memory_order_relaxed) ||
         atomic_load_explicit(&counter,memory_order_relaxed) ||
         atomic_load_explicit(&capture_state,memory_order_relaxed)==REQUESTED;
-    if((drawing || !atomic_load_explicit(&ready,memory_order_relaxed)) && fb && fb->size>=sizeof(*fb) && (uintptr_t)fb->base>=0x40000000u &&
+    if((drawing || !atomic_load_explicit(&ready,memory_order_relaxed) ||
+        atomic_load_explicit(&check_idle,memory_order_relaxed)) && fb && fb->size>=sizeof(*fb) && (uintptr_t)fb->base>=0x40000000u &&
        fb->width>=320 && fb->width<=WIDTH && fb->height>=180 && fb->height<=HEIGHT &&
        fb->pitch>=fb->width && fb->pitch<=2048 &&
        (uintptr_t)fb->base<=UINT32_MAX-fb->pitch*fb->height*4 &&
@@ -322,6 +323,10 @@ static int worker(SceSize len,void *arg) {
     init_shade(s);
     preferences(&s->v,false);
     bool bench=ksceIoRemove(BENCH)>=0;
+    unsigned idle_start=0,idle_frames=0;
+    int last_level=-1;
+    unsigned readings=0;
+    bool idle_done=false;
     unsigned sample=0,shot_delay=0,stamp=0;
     int detail=0,device=-1;
     bool service_logged=false;
@@ -607,6 +612,29 @@ static int worker(SceSize len,void *arg) {
         if(!s->page && changes<4) page_logged=false;
         apply(s);
         if(bench) {
+            /* A single opt-in run compares LiveArea submissions while closed
+             * with the open panel, and records actual helper readbacks. */
+            if(!idle_done && now>=12000) {
+                if(v->reveal || v->fps_on || now>=180000) {
+                    idle_start=0;
+                    atomic_store(&check_idle,0);
+                } else if(!idle_start) {
+                    idle_start=now;
+                    idle_frames=atomic_load(&frame_count);
+                    atomic_store(&check_idle,1);
+                } else if(now-idle_start>=3000) {
+                    atomic_store(&check_idle,0);
+                    unsigned n=atomic_load(&frame_count)-idle_frames;
+                    report("idle ms, frames, fps x100",now-idle_start,n,n*100000u/(now-idle_start));
+                    idle_done=true;
+                }
+            }
+            if(v->reveal && readings<8 && (info&LEVEL) && !(info&PRE_WRITE) &&
+               audio.level!=last_level && !atomic_load(&command)) {
+                last_level=audio.level;
+                report("audio readback, displayed volume, clock ready",audio.level,v->volume,v->minutes>=0);
+                readings++;
+            }
             benchmark(s,now,draws);
             if(now>=180000) bench=false;
         }

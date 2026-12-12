@@ -33,7 +33,7 @@ typedef struct {
     int health, cycles, temp, voltage, capacity, free_mb[4];
     int reveal, light, volume, ceiling, minutes, battery, pressed;
     int offset, timer, confirm, progress, flight, bluetooth, radio_error;
-    bool dim, charging;
+    bool dim, charging, audio_offline;
 } View;
 typedef struct {
     View v;

@@ -5,6 +5,8 @@
 #include <stdatomic.h>
 #include "shade.h"
 #include "bridge.h"
+#include "audio_sync.h"
+#include <psp2kern/kernel/rtc.h>
 
 extern int ksceTouchSetSamplingState(unsigned port,SceTouchSamplingState state);
 extern SceBool ksceAppMgrIsExclusiveProcessRunning(void);
@@ -91,7 +93,8 @@ static void report(const char *msg,int a,int b,int c) {
 }
 
 /* One scalar mailbox in each direction. No user pointers cross this interface. */
-static atomic_int status,command;
+static atomic_int status;
+static atomic_uint command;
 static atomic_uint heartbeat;
 int shadeExchange(int minutes,int volume,int cap) {
     unsigned state;
@@ -100,9 +103,11 @@ int shadeExchange(int minutes,int volume,int cap) {
     SceUID shell=ksceKernelSysrootGetShellPid();
     if(shell>0 && shell==ksceKernelGetProcessId() &&
        minutes>=-1 && minutes<1440 && volume>=-1 && volume<=30 && (cap==21 || cap==30)) {
-        atomic_store(&status,((minutes+1)<<12)|(cap<<6)|(volume+1));
+        unsigned queued=volume>=0?atomic_exchange(&command,0):0;
+        int request=queued?recent_command(queued,ksceKernelGetSystemTimeLow()):0;
+        atomic_store(&status,((minutes+1)<<12)|(cap<<6)|(volume+1)|(request?PRE_WRITE:0));
         atomic_fetch_add(&heartbeat,1);
-        ret=atomic_exchange(&command,0) | (atomic_load(&visible)?ACTIVE:0);
+        ret=request | (atomic_load(&visible)?ACTIVE:0);
     }
     EXIT_SYSCALL(state);
     return ret;
@@ -306,7 +311,8 @@ static void apply(Shade *s) {
         s->dirty_light=s->save_light=false;
     }
     if(s->dirty_volume || s->save_volume) {
-        if(s->v.volume>=0) atomic_store(&command,(s->v.volume+1)|(s->save_volume?SAVE:0));
+        if(s->v.volume>=0 && !s->v.audio_offline)
+            atomic_store(&command,audio_command(ksceKernelGetSystemTimeLow(),s->v.volume,s->save_volume));
         s->dirty_volume=s->save_volume=false;
     }
 }
@@ -319,15 +325,19 @@ static int worker(SceSize len,void *arg) {
     unsigned sample=0,shot_delay=0,stamp=0;
     int detail=0,device=-1;
     bool service_logged=false;
-    unsigned last_draw=0,draws=0,beat=0,last_audio=0,tick=0,errors=0;
+    unsigned last_draw=0,draws=0,beat=0,tick=0,errors=0;
     unsigned now=0, prev=ksceKernelGetSystemTimeLow(), carry=0;
     bool sampling=false, drawn=false, guarded=true, checked=false, shown=false;
     unsigned probe=0,seq=0,last_contact=0,raw=0;
     bool contact=false,logged_pull=false,logged_audio=false;
+    AudioSync audio={0};
+    unsigned clock_check=0,audio_checks=0,max_gap=0,open_since=0;
+    int shell_minutes=-1;
+    bool check_audio=false;
     int demo=0;
     unsigned gestures=0,opened=0,closed=0;
     bool was_open=false,previewing=false;
-    report("VitaShade 0.4: display, touch, shell PID",hooks[FRAME],hooks[PEEK],ksceKernelSysrootGetShellPid());
+    report("VitaShade 0.4.1: display, touch, shell PID",hooks[FRAME],hooks[PEEK],ksceKernelSysrootGetShellPid());
     unsigned radio_check=0,changes=0;
     bool page_logged=false,ps_down=false;
     while(atomic_load(&running)) {
@@ -410,22 +420,24 @@ static int worker(SceSize len,void *arg) {
             }
         } else ps_down=false;
         unsigned current=atomic_load(&heartbeat);
+        int info=0;
         if(beat!=current) {
-            beat=current; last_audio=now;
-            int info=atomic_load(&status);
+            beat=current;
+            info=atomic_load(&status);
             if(!logged_audio) {
                 logged_audio=true;
                 report("shell connected, volume, cap",1,(info&LEVEL)-1,(info>>6)&63);
             }
-            s->v.minutes=(info>>12)-1;
-            s->v.ceiling=(info>>6)&63;
-            if(!atomic_load(&command) && s->target!=AUDIO)
-                s->v.volume=(info&LEVEL)-1;
+            shell_minutes=((info&~PRE_WRITE)>>12)-1;
         }
-        if(now-last_audio>1200) {
-            s->v.volume=s->v.minutes=-1;
+        /* Retire lost commands even while the helper is suspended. */
+        unsigned queued=atomic_load(&command);
+        if(queued && !recent_command(queued,ksceKernelGetSystemTimeLow())) {
             atomic_store(&command,0);
+            if(audio.valid && s->target!=AUDIO) s->v.volume=audio.level;
+            queued=0;
         }
+        sync_audio(&audio,s,now,info,queued!=0);
         unsigned painted=atomic_load(&draw_count);
         if(painted && !shown) {
             shown=true;
@@ -492,6 +504,29 @@ static int worker(SceSize len,void *arg) {
         atomic_store(&block,captures(s));
         atomic_store(&touch_lock,s->v.touch);
         View *v=&s->v;
+        /* Only poll the RTC while drawing. Audio stalls must never blank the
+         * header. Fall back to the shell on systems where RTC reads fail. */
+        if(v->reveal && (previously_hidden || now-clock_check>=1000)) {
+            SceDateTime t;
+            if(ksceRtcGetCurrentClockLocalTime(&t)>=0 && t.hour<24 && t.minute<60)
+                v->minutes=t.hour*60+t.minute;
+            else if(shell_minutes>=0) v->minutes=shell_minutes;
+            clock_check=now;
+        }
+        if(previously_hidden && v->reveal && audio_checks<3) {
+            open_since=now;
+            max_gap=0;
+            check_audio=true;
+        }
+        if(check_audio) {
+            unsigned gap=now-audio.last_valid;
+            if(gap>max_gap) max_gap=gap;
+            if(now-open_since>=6000 || !v->reveal) {
+                report("panel ms, max audio gap ms, clock ready",now-open_since,max_gap,v->minutes>=0);
+                audio_checks++;
+                check_audio=false;
+            }
+        }
         if(s->save_prefs) { preferences(v,true); s->save_prefs=false; }
         if(v->reveal) s->skip_sample=true;
         if(now-sample>=1000) {

@@ -24,7 +24,9 @@ static void status_line(int tid_value,int result,int volume) {
 static int service(SceSize len,void *arg) {
     /* SceShell loads plugins before it finishes registering its PID. */
     sceKernelDelayThread(3500000);
-    int minutes=-1, clock_in=0,previous=-2,until_audio=0;
+    int minutes=-1,previous=-2;
+    unsigned last_clock=0,last_poll=0;
+    int started=0;
     int active=0;
     shadeFront(0,0,0,0);
     while(atomic_load(&running)) {
@@ -34,20 +36,21 @@ static int service(SceSize len,void *arg) {
             const SceTouchReport *r=data.report;
             shadeFront(data.reportNum,r->id,r->x,r->y);
         }
-        if(until_audio>0) {
-            int tick=(active || data.reportNum)?8:16;
-            sceKernelDelayThread(tick==8?8300:16667);
-            until_audio-=tick;
-            clock_in-=tick;
+        /* A delayed wakeup counts towards the poll interval. Don't wait
+         * through another batch of sleeps after the shell resumes. */
+        unsigned now=(unsigned)sceKernelGetSystemTimeWide();
+        if(started && now-last_poll < (active?32000u:200000u)) {
+            sceKernelDelayThread(active || data.reportNum ? 8300 : 16667);
             continue;
         }
+        last_poll=now;
         SceUInt32 ctrl=0;
         SceBool muted=0, avls=1;
         int n=-1;
-        if(clock_in<=0) {
+        if(!started || now-last_clock>=1000000u) {
             SceDateTime t;
             if(sceRtcGetCurrentClockLocalTime(&t)>=0) minutes=t.hour*60+t.minute;
-            clock_in=1000;
+            last_clock=now;
         }
         if(sceAVConfigGetVolCtrlEnable(&ctrl,&muted,&avls)<0 ||
            sceAVConfigGetSystemVol(&n)<0 || n<0 || n>30) n=-1;
@@ -66,7 +69,8 @@ static int service(SceSize len,void *arg) {
         if(n>=0 && level>=0 && sceAVConfigSetSystemVol(level)>=0 && (cmd&SAVE))
             sceAVConfigWriteRegSystemVol(level);
         active=cmd&ACTIVE;
-        until_audio=active?32:200;
+        started=1;
+        sceKernelDelayThread(active || data.reportNum ? 8300 : 16667);
     }
     return 0;
 }

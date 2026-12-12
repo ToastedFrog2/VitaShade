@@ -143,7 +143,10 @@ static void tile(Row r,const View *v,int at,int x,int y,int h) {
     const char *sub="";
     static const char *const timer[]={"Off","5 min","15 min","30 min","1 hour","2 hours"};
     switch(id) {
-    case SOUND: on=v->volume>0; sub=v->volume==0?"Muted":state(v->volume); break;
+    case SOUND:
+        on=v->volume>0 && !v->audio_offline;
+        sub=v->audio_offline?"Offline":v->volume==0?"Muted":state(v->volume);
+        break;
     case DIM: on=v->dim; sub=state(on); break;
     case AWAKE: on=v->timer; sub=timer[on]; break;
     case WIFI: case BLUETOOTH: {
@@ -185,7 +188,7 @@ static void tile(Row r,const View *v,int at,int x,int y,int h) {
 }
 static void slider(Row r,const View *v,bool audio) {
     int y=audio?AUDIO_Y:LIGHT_Y, n=audio?v->volume:v->light;
-    uint32_t accent=audio?BLUE:palette[v->prefs.accent];
+    uint32_t accent=audio?(v->audio_offline?SOFT:BLUE):palette[v->prefs.accent];
     mask(r,38,y-18,audio?(n?i_volume:i_mute):i_sun,accent);
     mask(r,90,y-15,audio?t_Volume:t_Brightness,WHITE);
     int x=SLIDER_X+(SLIDER_END-SLIDER_X)*limit(n,0,100)/(audio?30:100);

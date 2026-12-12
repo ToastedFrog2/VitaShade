@@ -1,10 +1,10 @@
-# VitaShade 0.4
+# VitaShade 0.4.1
 
 *Updated December 11, 2026*
 
 Swipe down from the top of the PS Vita screen to adjust brightness and volume, toggle Wi-Fi and open other quick settings. VitaShade is an experimental kernel plugin for handheld PS Vita systems running taiHEN.
 
-[**Download VitaShade v0.4**](https://github.com/ToastedFrog2/VitaShade/releases/download/v0.4/VitaShade-v0.4.zip) · [Installation](#manual-installation)
+[Installation](#manual-installation)
 
 ![VitaShade 0.4 demo on LiveArea with clock tuning, FPS stats and larger menus](preview.gif)
 
@@ -12,7 +12,7 @@ The demo shows all five pages with sample readings.
 
 ## Manual installation
 
-1. Extract `VitaShade-v0.4.zip` and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
+1. Extract the ZIP and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
 2. Use `ux0:tai/config.txt` if it exists, otherwise `ur0:tai/config.txt`. Back up the file, then open it in VitaShell.
 3. Add each path under its matching heading. Keep existing entries and only add a heading if it’s missing.
 
@@ -45,11 +45,11 @@ Swipe left or right across the tile row to browse 20 controls. The five dots tra
 
 * The renderer reuses a temporary 1.35 MiB panel buffer when available and releases it on close. Repeated frames reuse unchanged rows. The opaque theme avoids reading the underlying screen. Touch monitoring, network counters and any enabled FPS display still use some processing time.
 * **Style** cycles five accent colors, three corner shapes and three opacity levels. Reset style preserves your layout. Preferences live in `ur0:data/VitaShade.prefs`. Removing the file and rebooting restores defaults.
-* Submenus use 24 px text and 29 px headings. The header shows local 12-hour time with AM or PM, battery percentage, the system runtime estimate when available, and approximate network throughput in decimal KB/s. This counts successful socket data transfers through supported hooks, including local traffic. It does not inspect packet contents. The clock and volume require the supplied shell helper.
+* Submenus use 24 px text and 29 px headings. The header shows local 12-hour time with AM or PM, battery percentage, the system runtime estimate when available, and approximate network throughput in decimal KB/s. This counts successful socket data transfers through supported hooks, including local traffic. It does not inspect packet contents. The clock reads local time directly from the Vita.
 
 ### Page one
 
-* **Sound** mutes and restores the previous volume. The slider uses the Vita's 0–30 scale and honors AVLS.
+* **Sound** mutes and restores the previous volume. The slider uses the Vita's 0–30 scale and honors AVLS. If the audio helper stops responding, the slider keeps its last reading. When Sound shows Offline, volume adjustments resume automatically once the helper reconnects.
 * **Dim** lowers brightness to at most 8%. Tap again to restore your previous level. Dragging the brightness slider sets a new level.
 * **Keep awake** cycles through 5 min, 15 min, 30 min, 1 hour, 2 hours and Off. Each tap starts the new duration. Hold for about a second and release to switch it off early. The timer continues when the panel closes.
 * **Wi-Fi** changes the system Wi-Fi setting. Turning it off disconnects network sessions. Hold for network details. Hold Dim for Style.

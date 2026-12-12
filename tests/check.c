@@ -1,4 +1,5 @@
 #include "shade.h"
+#include "audio_sync.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -110,7 +111,58 @@ static void performance_checks(void) {
     tap(810,260); assert(!v->detail);
     s=(Shade){0}; ms=0;
 }
+static void audio_checks(void) {
+    AudioSync link={0};
+    Shade ui={0};
+    init_shade(&ui);
+    View *v=&ui.v;
+    PanelCache cache={0};
+    v->minutes=719; v->reveal=PANEL;
+    unsigned base=0xfffffe00u;
+    const int good=(30<<6)|31;
+    sync_audio(&link,&ui,base,0,false);
+    assert(v->volume==-1 && v->minutes==719);
+    sync_audio(&link,&ui,base,good,false);
+    assert(v->volume==30 && !v->audio_offline);
+    verify_cache(&cache,v,PANEL);
+    sync_audio(&link,&ui,base+1201,0,false);
+    sync_audio(&link,&ui,base+2300,21<<6,false);
+    assert(v->volume==30 && v->ceiling==30 && v->minutes==719);
+    verify_cache(&cache,v,0);
+    v->minutes=720;
+    sync_audio(&link,&ui,base+5999,0,false);
+    assert(v->minutes==720 && !v->audio_offline);
+    verify_cache(&cache,v,TILE_Y);
+    sync_audio(&link,&ui,base+6000,0,false);
+    assert(v->minutes==720 && v->volume==30 && v->audio_offline);
+    verify_cache(&cache,v,PANEL);
+    assert(canvas[AUDIO_Y*WIDTH+SLIDER_END-10]==0xfffff6f4u);
+    ui.mode=OPEN;
+    step(&ui,100,1,1,SLIDER_X,AUDIO_Y);
+    step(&ui,117,0,1,0,0);
+    assert(!ui.dirty_volume && !ui.save_volume);
+    sync_audio(&link,&ui,base+6700,(21<<6)|1,false);
+    assert(v->volume==0 && !v->audio_offline && v->ceiling==21);
+    verify_cache(&cache,v,PANEL);
+    v->volume=13;
+    sync_audio(&link,&ui,base+6800,good,true);
+    sync_audio(&link,&ui,base+6900,good|PRE_WRITE,false);
+    assert(v->volume==13);
+    sync_audio(&link,&ui,base+7000,(30<<6)|14,false);
+    assert(v->volume==13);
+    ui.target=AUDIO;
+    sync_audio(&link,&ui,base+7100,good,false);
+    assert(v->volume==13);
+    ui.target=NONE;
+    sync_audio(&link,&ui,base+7200,good,false);
+    assert(v->volume==30);
+    unsigned cmd=audio_command(base,0,true);
+    assert(recent_command(cmd,base+35000)==(SAVE|1));
+    assert(recent_command(cmd,base+COMMAND_US)==0);
+    assert(recent_command(audio_command(base,30,false),base+200000)==31);
+}
 static void check(void) {
+    audio_checks();
     performance_checks();
     check_cache();
     init_shade(&s); s.v.volume=18; s.v.ceiling=30;
@@ -302,7 +354,7 @@ static void check(void) {
         assert(s.v.light>0 && s.v.light<=100);
         assert(s.v.volume>=-1 && s.v.volume<=30);
     }
-    puts("PASS: 12h clock, clock limits, restore, overrides, FPS stats, pixel cache, CPU Back, five pages, touch locks, service confirmation, themes, power confirmation, radio requests, timers, gestures, all tile offsets, 5 resolutions, 150,000 random samples");
+    puts("PASS: audio dropout, reconnect, stale command expiry, 12h clock, clock limits, restore, overrides, FPS stats, pixel cache, CPU Back, five pages, touch locks, service confirmation, themes, power confirmation, radio requests, timers, gestures, all tile offsets, 5 resolutions, 150,000 random samples");
 }
 /* Drive the real gesture recognizer with sample settings for the README. */
 static void show(int duration,int tag) {

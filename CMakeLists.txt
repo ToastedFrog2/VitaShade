@@ -11,7 +11,7 @@ target_link_libraries(shade gcc taihenForKernel_stub SceThreadmgrForDriver_stub
   SceSysmemForDriver_stub SceSysmemForKernel_stub SceSysrootForDriver_stub
   SceTouchForDriver_stub SceDisplayForDriver_stub SceAppMgrForDriver_stub
   SceCtrlForDriver_stub SceBtForDriver_stub ScePowerForDriver_stub SceRegMgrForDriver_stub SceKernelSuspendForDriver_stub
-  SceSysclibForDriver_stub SceIofilemgrForDriver_stub)
+  SceRtcForDriver_stub SceSysclibForDriver_stub SceIofilemgrForDriver_stub)
 vita_create_self(VitaShade.skprx shade UNSAFE CONFIG kernel.yml)
 vita_create_stubs(bridge shade kernel.yml KERNEL)
 add_executable(audio src/audio.c src/services.c)

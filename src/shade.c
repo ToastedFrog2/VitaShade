@@ -52,7 +52,7 @@ static int hit(const Shade *s,int x,int y) {
     if(at>=0) return v->prefs.order[at];
     if(x>=SLIDER_X-20 && x<=SLIDER_END+20) {
         if(mag(y-LIGHT_Y)<=29) return LIGHT;
-        if(mag(y-AUDIO_Y)<=29) return AUDIO;
+        if(mag(y-AUDIO_Y)<=29 && !v->audio_offline) return AUDIO;
     }
     return NONE;
 }
@@ -71,7 +71,7 @@ void dismiss(Shade *s) {
     s->v.confirm=NONE;
 }
 static void volume(Shade *s, int n) {
-    if(s->v.volume<0) return;
+    if(s->v.volume<0 || s->v.audio_offline) return;
     if(n==0 && s->v.volume>0) s->old_volume=s->v.volume;
     s->v.volume=limit(n,0,s->v.ceiling);
     s->dirty_volume=true;

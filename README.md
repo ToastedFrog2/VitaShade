@@ -1,20 +1,20 @@
-# VitaShade
+# VitaShade 0.4
 
 *Updated December 11, 2026*
 
 A pull-down Quick settings panel for a handheld PS Vita running taiHEN. This is an experimental kernel plugin. Back up your active configuration before installing.
 
-![VitaShade 0.4 on LiveArea showing all five pages, CPU and GPU tuning, FPS stats, battery details and themes](preview.gif)
+[**Download VitaShade v0.4**](https://github.com/ToastedFrog2/VitaShade/releases/download/v0.4/VitaShade-v0.4.zip) · [Installation](#manual-installation) · [v0.2 backup](https://github.com/ToastedFrog2/VitaShade/releases/tag/v0.2)
 
-**Development preview · v0.4** — Swipe through five pages, tune CPU and GPU speeds, and check session FPS stats. The demo shows the larger menus and 12-hour clock with sample readings. The 500 MHz option requires [LOLIcon](https://github.com/dots-tb/LOLIcon).
+![VitaShade 0.4 demo on LiveArea with clock tuning, FPS stats and larger menus](preview.gif)
 
-**Backup release · v0.2** — The downloadable backup and source on this branch have two pages. The screenshot below shows the second page of that version.
+Swipe through five pages of quick settings, tune clocks and check session FPS stats. The demo uses sample readings.
 
-![Second page with sample values](more.png)
+![Airplane mode, Bluetooth and power controls](more.png)
 
-## Optional server plugins for the development preview
+## Optional server plugins
 
-The v0.2 backup release has no server tiles. The development build controls two separately installed services. VitaShade does **not** include either server. Both are optional for the rest of the panel.
+VitaShade controls two separately installed services. Neither server is included. You can use the rest of the panel without them.
 
 | Tile | Required installation | What the tile does |
 | --- | --- | --- |
@@ -23,38 +23,74 @@ The v0.2 backup release has no server tiles. The development build controls two 
 
 Use the server's own installation instructions. Keep an existing installation in place. Missing or incompatible helpers can make a tile unavailable. A second tap confirms a server change. Stopping a server can interrupt transfers or disconnect your current session. FTP is unencrypted, so use it only on a trusted network. VitaShade does not change the servers’ startup configuration, credentials or authentication settings.
 
-## Using the v0.2 panel
+## Using the panel
 
 Start with one finger at the top edge, drag straight down about a fifth of the screen, then lift. A short pull springs back. Swipe the handle up, tap below the panel or tap × to dismiss. The panel closes after 20 seconds without input. A game can continue running underneath.
 
-Swipe left across the tiles to reach page two. Swipe right to go back. The sliders stay in place. The two dots show which page is active. Each new pull starts on page one. Holding PS still opens the system Quick Menu.
+Swipe left and right across the tile row. The five dots track the current page. Each new pull starts on page one. Holding PS still opens the system Quick Menu.
+
+* Swipe across the tile row to see all 20 controls. This compact build keeps the sliders in view and preserves tile order saved in version 0.3. It removes the full-screen grid and Edit button.
+* The renderer reuses a temporary 1.35 MiB panel buffer when available and releases it on close. Repeated frames reuse unchanged rows. The opaque theme avoids reading the underlying screen. Touch monitoring, network counters and any enabled FPS display still use some processing time.
+* **Style** cycles five accent colors, three corner shapes and three opacity levels. Reset style preserves your layout. Preferences live in `ur0:data/VitaShade.prefs`. Removing the file and rebooting restores defaults.
+* Submenus use 24 px text and 29 px headings. The header shows local 12-hour time with AM or PM, battery percentage, the system runtime estimate when available, and approximate network throughput in decimal KB/s. This counts successful socket data transfers through supported hooks, including local traffic. It does not inspect packet contents. The clock and volume require the supplied shell helper.
 
 ### Page one
 
 * **Sound** mutes and restores the previous volume. The slider uses the Vita's 0–30 scale and honors AVLS.
 * **Dim** lowers brightness to at most 8%. Tap again to restore your previous level. Dragging the brightness slider sets a new level.
 * **Keep awake** cycles through 5 min, 15 min, 30 min, 1 hour, 2 hours and Off. Each tap starts the new duration. Hold for about a second and release to switch it off early. The timer continues when the panel closes.
-* **Sleep** requires a second tap within four seconds.
-* The clock uses local 24-hour time. Battery is sampled on opening. An unavailable volume and missing clock indicate that the shell helper has not connected.
+* **Wi-Fi** changes the system Wi-Fi setting. Turning it off disconnects network sessions. Hold for network details. Hold Dim for Style.
 
 ### Page two
 
 * **Airplane mode** takes two taps within four seconds. Enabling it can disconnect Wi-Fi and SSH.
-* **Bluetooth** toggles the Bluetooth setting. Turn off Airplane mode first.
+* **Bluetooth** toggles the Bluetooth setting. Turn off Airplane mode first. Hold Bluetooth for paired devices.
 * **Reboot** and **Power off** each need a tap, then a separate hold on the same tile within four seconds. When the progress bar fills and the label changes to Release, lift your finger. Sliding away cancels the action. Save any game progress first.
 
-The radio tiles read the Vita’s [flight_mode and bt_enable settings](https://www.psdevwiki.com/vita/Talk%3ARegistry). They re-read the values after a write and show Try again if the update fails. The labels reflect the system settings, not an independent measurement of radio activity.
+The radio tiles read the Vita’s [flight_mode and bt_enable settings](https://www.psdevwiki.com/vita/Talk%3ARegistry). They re-read the values after a write and show Try again if the update fails. The labels reflect the system settings.
+
+### Connectivity
+
+* **Network** shows the local IPv4 address and provides a Wi-Fi control.
+* **BT devices** browses paired devices. Use Previous or Next to select one, then Connect or Disconnect. Pair new devices in Settings.
+* **FTP server** and **SSH server** use the optional plugins listed above. FTP status reports whether its module is loaded. Allow a few seconds for the listener to start.
+
+### Gaming
+
+* **CPU profile** shows the reported CPU, GPU, bus and crossbar speeds. Saver, Balanced and Performance request 222, 333 and 444 MHz respectively for the CPU only. These three presets take effect when tapped.
+* **Tune clocks** opens the CPU picker. Tap any clock card to select a different component. Lower and Higher preview the next speed. Tap Apply to request it or Back to discard the preview. Current readings appear above the controls. VitaShade checks the result and reports rejected or overridden requests.
+* **System / Restore all** restores the original speeds for clocks VitaShade still controls. It leaves later changes by a game or another plugin alone. Changes are per session and are never re-applied at startup.
+* **FPS counter** toggles the overlay. Hold the tile or open **CPU profile → FPS stats** for the latest, average, lowest and highest sampled rates. Reset stats starts a new session. The counter tracks primary display submissions over one-second intervals, skipping partial intervals and time spent browsing the panel. Values are approximate and may differ from a game's internal frame rate.
+* **Screenshot** closes the panel and saves the next supported frame after a short delay as `ux0:data/VitaShade-XXXXXXXX.bmp`. Each full-size picture needs about 2 MiB. The capture stays on the Vita.
+* **Touch input** pauses front or rear input for five minutes. The top-edge pull remains available. Choose Both enabled to restore input early.
+
+### Clock settings
+
+| Component | Selectable speeds in MHz |
+| --- | --- |
+| CPU | 111, 166, 222, 333, 444, 500 with LOLIcon |
+| GPU (ES4) | 55, 83, 111, 166, 222 |
+| Bus | 55, 83, 111, 166, 222 |
+| XBAR | 83, 111, 166 |
+
+The 500 MHz option requires the [LOLIcon](https://github.com/dots-tb/LOLIcon) kernel module at startup. It needs a second tap within four seconds. Firmware and existing clock profiles can reject or override a request. VitaShade uses the installed clock service and reads back its reported speed. It does not measure the physical oscillator or apply a persistent clock lock. Higher speeds may increase heat or power use. Save progress first. See [PSVshell's clock tables](https://github.com/Electry/PSVshell/blob/master/src/oc.c) for the available steps.
+
+### System
+
+* **Battery** shows reported health, cycles, full capacity, temperature and voltage. **Storage** shows space on ux0, ur0, uma0 and imc0 when mounted.
+* **Sleep** requires a second tap within four seconds.
+* **Settings** opens the system settings app. Hold Settings for the experimental **Restart shell** request, then tap twice to confirm. Save your work first. This uses the [Recovery Menu launch request](https://github.com/DrinkingSubset/PS-Vita-Recovery-Menu-Project/blob/main/source/menu.c) from LiveArea. Firmware may reject or ignore it. It does not force-quit the shell or reboot the device.
 
 ## Manual installation
 
-1. Copy both plugin files into `ur0:tai/`. Disable previous swipe-menu entries first.
+1. Extract `VitaShade-v0.4.zip` and copy both plugin files into `ur0:tai/`. If you already use VitaShade, replace both files and keep a single entry for each. Disable other swipe-menu plugins first.
 2. Merge the paths in [config-snippet.txt](config-snippet.txt) under the matching headers in the active taiHEN config. Place VitaShade.skprx under `*KERNEL` and VitaShadeAudio.suprx under `*main`. Keep existing sections and unrelated plugins.
 3. Reboot. Check LiveArea first. Test a normal PS tap and then a long hold.
 4. To uninstall, remove both VitaShade paths and reboot before deleting the binaries. No patch to Sony's menu files needs reversing.
 
 ## Troubleshooting
 
-* Startup diagnostics are in `ur0:data/VitaShade.log` and `ur0:data/VitaShadeAudio.log`. The first file records initial touch detection, radio settings and up to four panel openings and closings. It does not store touch coordinates.
+* Startup diagnostics are in `ur0:data/VitaShade.log` and `ur0:data/VitaShadeAudio.log`. For a one-time performance check, create an empty `ur0:data/VitaShade.benchmark` before reboot. Within three minutes, open the first page and leave it still for six seconds. The plugin removes the marker at startup and logs direct and cached frame submission rates (hundredths of FPS) and average paint times (microseconds). These measurements cover the overlay only. The first file records initial touch detection, radio settings and up to four panel openings and closings. It does not store touch coordinates.
 * During the first three minutes after boot, creating an empty `ur0:data/VitaShade.preview` file requests a one-time test pull. It exercises the panel without generating input in another app. It cannot verify the physical touch sensor.
 * A boot guard uses `ur0:data/VitaShade.pending`. After 30 seconds of normal startup the plugin removes it. If startup is interrupted and the marker remains, VitaShade skips loading on the next boot. Resolve any plugin conflict, then remove the marker to retry.
 * If startup fails, hold L while booting to skip plugins on supported taiHEN setups. Remove both VitaShade entries from the active config and reboot.
@@ -62,7 +98,7 @@ The radio tiles read the Vita’s [flight_mode and bt_enable settings](https://w
 
 ## Build from source
 
-Install [VitaSDK](https://vitasdk.org/) with taiHEN stubs, CMake and Make. Set VITASDK if it is not installed at ~/vitasdk. Run `./build.sh` for both plugin files in build/. Use `./package.sh` to run tests, build and generate VitaShade.zip. Run `./test.sh` with Clang or GCC and address and undefined-behavior sanitizers installed. Tests cover gestures, settings, confirmation gestures, timer expiry and pixels. They cannot test firmware hooks.
+Install [VitaSDK](https://vitasdk.org/) with taiHEN stubs, CMake and Make. Set VITASDK if it is not installed at ~/vitasdk. Run `./build.sh` for both plugin files in build/. Use `./package.sh` to run tests, build and generate VitaShade.zip. Run `./test.sh` with Clang or GCC and address and undefined-behavior sanitizers installed. Tests cover gestures, settings, clock changes against a simulated driver, 12-hour time, FPS statistics, timers and rendering. They cannot test firmware hooks.
 
 The letter and icon masks are included. Optional preview regeneration uses Pillow with `./test.sh preview`. Set PYTHON to the desired interpreter. To regenerate src/art.h, run `python3 tools/art.py` with Pillow and internet access. That script verifies the Lato Bold source by SHA-256. See [the Lato license](tools/Lato-OFL.txt).
 

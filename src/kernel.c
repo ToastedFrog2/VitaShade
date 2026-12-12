@@ -10,11 +10,14 @@ extern int ksceTouchSetSamplingState(unsigned port,SceTouchSamplingState state);
 extern SceBool ksceAppMgrIsExclusiveProcessRunning(void);
 
 
-enum { PEEK, READ, PEEK_REGION, READ_REGION, FRAME, HOOKS };
+enum { PEEK, READ, PEEK_REGION, READ_REGION, FRAME, RX, TX, RXM, TXM, HOOKS };
 static tai_hook_ref_t ref[HOOKS];
 static SceUID hooks[HOOKS],thread=-1;
 static atomic_int running,block,ready,visible;
-static atomic_uint frame_count,draw_count;
+static atomic_uint frame_count,draw_count,submissions;
+static atomic_int touch_lock,counter;
+#include "extras.h"
+#include "capture.h"
 static atomic_uint front_sample,front_seq;
 static atomic_int shell_reader;
 static atomic_uint shell_samples;
@@ -44,6 +47,36 @@ int shadeFront(int count,int id,int x,int y) {
 static atomic_flag painting=ATOMIC_FLAG_INIT, publishing=ATOMIC_FLAG_INIT;
 static View published;
 static uint32_t scanline[WIDTH];
+/* Allocate only while the panel is visible. Ownership transfers under the
+ * painting flag. Neither allocation nor freeing can block display submission. */
+static PanelCache cache;
+static SceUID canvas_id=-1;
+static uint32_t *canvas;
+static bool tried_canvas;
+static atomic_int measure,uncached;
+static atomic_uint paint_us;
+static void manage_canvas(bool show) {
+    if(!show) {
+        tried_canvas=false;
+        if(canvas_id<0 || atomic_flag_test_and_set(&painting)) return;
+        SceUID id=canvas_id;
+        canvas=NULL; canvas_id=-1; cache.valid=false;
+        atomic_flag_clear(&painting);
+        ksceKernelFreeMemBlock(id);
+    } else if(canvas_id<0 && !tried_canvas) {
+        tried_canvas=true;
+        SceUID id=ksceKernelAllocMemBlock("ShadePanel",SCE_KERNEL_MEMBLOCK_TYPE_KERNEL_RW,
+                    (WIDTH*PANEL*4+4095)&~4095,NULL);
+        if(id<0) return;
+        void *ptr=NULL;
+        if(ksceKernelGetMemBlockBase(id,&ptr)<0 || !ptr || atomic_flag_test_and_set(&painting)) {
+            ksceKernelFreeMemBlock(id);
+            return;
+        }
+        canvas_id=id; canvas=ptr; cache.valid=false;
+        atomic_flag_clear(&painting);
+    }
+}
 #define GUARD "ur0:data/VitaShade.pending"
 #define LOG "ur0:data/VitaShade.log"
 #define PREVIEW "ur0:data/VitaShade.preview"
@@ -76,18 +109,18 @@ int shadeExchange(int minutes,int volume,int cap) {
 }
 
 static int filter(unsigned port,SceTouchData *buf,unsigned n,int got) {
-    if(port==SCE_TOUCH_PORT_FRONT && got>0 && (unsigned)got<=n && n<=64 &&
+    if(port<=SCE_TOUCH_PORT_BACK && got>0 && (unsigned)got<=n && n<=64 &&
        buf) {
         /* The foreground process can receive front contact data even when
          * kernel polling is empty. Keep only the most recent active sample. */
         if(atomic_load(&shell_reader)==ksceKernelGetThreadId()) return got;
         const SceTouchData *last=&buf[got-1];
-        if((uintptr_t)buf<0x40000000u && last->reportNum && last->reportNum<=8) {
+        if(port==0 && (uintptr_t)buf<0x40000000u && last->reportNum && last->reportNum<=8) {
             const SceTouchReport *pt=last->report;
             if((unsigned)pt->x<1920 && (unsigned)pt->y<1088)
                 remember(last->reportNum,pt->id,pt->x,pt->y);
         }
-        if(!atomic_load(&block)) return got;
+        if(!(port==0 && atomic_load(&block)) && atomic_load(&touch_lock)!=(int)port+1) return got;
         for(int i=0;i<got;i++) {
             /* Driver calls normally supply kernel buffers. Use the system copy
              * service if a caller instead supplied a user address. */
@@ -115,36 +148,111 @@ TOUCH(read_touch,READ)
 REGION(peek_region,PEEK_REGION)
 REGION(read_region,READ_REGION)
 
+/* Diagnostic mode is opt-in for a single boot. Two equal windows use the
+ * same submitted buffers, first with the fallback and then with the cache. */
+#define BENCH "ur0:data/VitaShade.benchmark"
+static void benchmark(const Shade *s,unsigned now,unsigned draws) {
+    static int stage;
+    static unsigned since,start_draws;
+    if(now>=180000 || stage>=4) {
+        atomic_store(&measure,0); atomic_store(&uncached,0);
+        return;
+    }
+    if(s->mode!=OPEN || s->v.detail || s->page) {
+        stage=0; since=now;
+        atomic_store(&measure,0); atomic_store(&uncached,0);
+        return;
+    }
+    unsigned span=now-since;
+    if(stage==0) atomic_store(&uncached,1);
+    if(!(stage&1)) {
+        if(span<350) return;
+        since=now; start_draws=draws; stage++;
+        atomic_store(&paint_us,0); atomic_store(&measure,1);
+    } else if(span>=2200) {
+        atomic_store(&measure,0);
+        unsigned frames=draws-start_draws;
+        report(stage==1?"direct rows, fps x100, mean us":"cached rows, fps x100, mean us",
+               s->v.reveal,(int)(frames*100000/span),frames?atomic_load(&paint_us)/frames:0);
+        atomic_store(&uncached,0);
+        stage++; since=now;
+    }
+}
 static void publish(const View *v) {
+    if(!v->reveal && !v->fps_on && !atomic_load(&visible) && !atomic_load(&counter)) return;
     if(atomic_flag_test_and_set(&publishing)) return;
     published=*v;
+    atomic_store(&counter,v->fps_on);
     atomic_store(&visible,v->reveal!=0);
     atomic_flag_clear(&publishing);
 }
 static void paint(const SceDisplayFrameBuf *fb) {
     if(atomic_flag_test_and_set(&publishing)) return;
-    View v=published;
+    static View v;
+    v=published;
     atomic_flag_clear(&publishing);
-    if(!v.reveal) return;
+    if(!v.reveal) {
+        if(atomic_load(&capture_state)==REQUESTED) copy_image(fb);
+        else if(v.fps_on) {
+            for(int i=0;i<31;i++) {
+                fps_row(v.fps,i,scanline);
+                if(ksceKernelCopyToUser((uint32_t *)fb->base+i*fb->pitch,scanline,92*4)<0) break;
+            }
+        }
+        return;
+    }
     unsigned w=fb->width,h=fb->height;
     unsigned rows=v.reveal*h/HEIGHT;
     uint32_t *base=fb->base;
+    bool reuse=canvas && !atomic_load(&uncached);
+    unsigned crop=PANEL-v.reveal;
+    if(reuse) {
+        refresh_panel(&cache,&v,canvas);
+        if(w==WIDTH && h==HEIGHT && fb->pitch==WIDTH && !v.prefs.opacity && rows) {
+            if(ksceKernelCopyToUser(base,canvas+crop*WIDTH,rows*WIDTH*4)>=0)
+                atomic_fetch_add(&draw_count,1);
+            return;
+        }
+    }
+    unsigned stride=(WIDTH<<16)/w;
     for(unsigned i=0;i<rows;i++) {
-        scaled_row(&v,i,w,h,scanline);
-        if(ksceKernelCopyToUser(base+i*fb->pitch,scanline,w*4)<0) return;
+        const uint32_t *src=scanline;
+        if(reuse) {
+            const uint32_t *line=canvas+(crop+i*HEIGHT/h)*WIDTH;
+            if(w==WIDTH) src=line;
+            else for(unsigned j=0;j<w;j++) scanline[j]=line[(j*stride)>>16];
+        } else scaled_row(&v,i,w,h,scanline);
+        static uint32_t back[WIDTH];
+        if(v.prefs.opacity && ksceKernelCopyFromUser(back,base+i*fb->pitch,w*4)>=0) {
+            unsigned b=v.prefs.opacity==1?5:10,a=32-b;
+            for(unsigned j=0;j<w;j++) {
+                uint32_t c=src[j],d=back[j];
+                scanline[j]=0xff000000|(((((c&0xff00ff)*a+(d&0xff00ff)*b)>>5))&0xff00ff)|
+                    ((((c&0xff00)*a+(d&0xff00)*b)>>5)&0xff00);
+            }
+            src=scanline;
+        }
+        if(ksceKernelCopyToUser(base+i*fb->pitch,src,w*4)<0) return;
     }
     if(rows) atomic_fetch_add(&draw_count,1);
 }
 static int frame(int head,int index,const SceDisplayFrameBuf *fb,int sync) {
-    if(fb && fb->size>=sizeof(*fb) && (uintptr_t)fb->base>=0x40000000u &&
+    bool drawing=atomic_load_explicit(&visible,memory_order_relaxed) ||
+        atomic_load_explicit(&counter,memory_order_relaxed) ||
+        atomic_load_explicit(&capture_state,memory_order_relaxed)==REQUESTED;
+    if((drawing || !atomic_load_explicit(&ready,memory_order_relaxed)) && fb && fb->size>=sizeof(*fb) && (uintptr_t)fb->base>=0x40000000u &&
        fb->width>=320 && fb->width<=WIDTH && fb->height>=180 && fb->height<=HEIGHT &&
        fb->pitch>=fb->width && fb->pitch<=2048 &&
        (uintptr_t)fb->base<=UINT32_MAX-fb->pitch*fb->height*4 &&
        fb->pixelformat==SCE_DISPLAY_PIXELFORMAT_A8B8G8R8 && head==ksceDisplayGetPrimaryHead()) {
         atomic_fetch_add(&frame_count,1);
-        if(atomic_load(&visible) && !(index && ksceAppMgrIsExclusiveProcessRunning()) &&
+        if(drawing && !(index && ksceAppMgrIsExclusiveProcessRunning()) &&
            !atomic_flag_test_and_set(&painting)) {
+            atomic_fetch_add(&submissions,1);
+            bool timing=atomic_load_explicit(&measure,memory_order_relaxed);
+            unsigned t0=timing?ksceKernelGetSystemTimeLow():0;
             paint(fb);
+            if(timing) atomic_fetch_add(&paint_us,ksceKernelGetSystemTimeLow()-t0);
             atomic_flag_clear(&painting);
         }
     }
@@ -156,6 +264,7 @@ static int read_switch(const char *section,const char *key) {
     return n;
 }
 static void read_radios(View *v) {
+    v->wifi=read_switch("/CONFIG/NET","wifi_flag");
     v->flight=read_switch("/CONFIG/SYSTEM","flight_mode");
     v->bluetooth=read_switch("/CONFIG/BT","bt_enable");
 }
@@ -164,19 +273,22 @@ static void toggle_radio(Shade *s,unsigned now) {
     int tile=s->radio;
     s->radio=NONE;
     bool flight=tile==FLIGHT;
-    int before=flight?v->flight:v->bluetooth;
+    bool wifi=tile==WIFI;
+    int *current=flight?&v->flight:wifi?&v->wifi:&v->bluetooth;
+    int before=*current;
     read_radios(v);
-    if(before<0 || before!=(flight?v->flight:v->bluetooth) || (!flight && v->flight!=0)) return;
-    int rc=ksceRegMgrSetKeyInt(flight?"/CONFIG/SYSTEM":"/CONFIG/BT",
-                              flight?"flight_mode":"bt_enable",1-before);
+    if(before<0 || before!=*current || (!flight && v->flight!=0)) return;
+    int rc=ksceRegMgrSetKeyInt(flight?"/CONFIG/SYSTEM":wifi?"/CONFIG/NET":"/CONFIG/BT",
+                              flight?"flight_mode":wifi?"wifi_flag":"bt_enable",1-before);
     read_radios(v);
-    if(rc<0 || (flight?v->flight:v->bluetooth)!=1-before) {
+    if(rc<0 || *current!=1-before) {
         v->radio_error=tile;
         s->failed=now;
     } else v->radio_error=NONE;
 }
 static void refresh(Shade *s) {
     read_radios(&s->v);
+    s->v.remaining=kscePowerGetBatteryLifeTime();
     s->v.battery=kscePowerGetBatteryLifePercent();
     s->v.charging=kscePowerIsBatteryCharging()>0;
     int b;
@@ -202,6 +314,11 @@ static Shade ui;
 static int worker(SceSize len,void *arg) {
     Shade *s=&ui;
     init_shade(s);
+    preferences(&s->v,false);
+    bool bench=ksceIoRemove(BENCH)>=0;
+    unsigned sample=0,shot_delay=0,stamp=0;
+    int detail=0,device=-1;
+    bool service_logged=false;
     unsigned last_draw=0,draws=0,beat=0,last_audio=0,tick=0,errors=0;
     unsigned now=0, prev=ksceKernelGetSystemTimeLow(), carry=0;
     bool sampling=false, drawn=false, guarded=true, checked=false, shown=false;
@@ -210,13 +327,14 @@ static int worker(SceSize len,void *arg) {
     int demo=0;
     unsigned gestures=0,opened=0,closed=0;
     bool was_open=false,previewing=false;
-    report("VitaShade 0.2: display, touch, shell PID",hooks[FRAME],hooks[PEEK],ksceKernelSysrootGetShellPid());
+    report("VitaShade 0.4: display, touch, shell PID",hooks[FRAME],hooks[PEEK],ksceKernelSysrootGetShellPid());
     unsigned radio_check=0,changes=0;
     bool page_logged=false,ps_down=false;
     while(atomic_load(&running)) {
         unsigned us=ksceKernelGetSystemTimeLow();
         unsigned elapsed=us-prev;
         carry+=elapsed; prev=us;
+        if(elapsed>1000000u) { s->v.touch=0; atomic_store(&touch_lock,0); }
         if(elapsed>1000000u && (s->v.timer || captures(s))) {
             dismiss(s); s->v.reveal=0; s->v.timer=TIMER_OFF; s->power=NONE;
         }
@@ -227,7 +345,15 @@ static int worker(SceSize len,void *arg) {
         }
         if(now>=12000 && !checked) {
             checked=true;
+            tai_module_info_t provider;
+            provider.size=sizeof provider;
+            s->v.allow_500=taiGetModuleInfoForKernel(KERNEL_PID,"LOLIcon",&provider)>=0;
+            read_clocks(&s->v);
+            report("CPU MHz, GPU MHz, LOLIcon",s->v.clocks[0],s->v.clocks[1],s->v.allow_500);
+            report("Bus MHz, XBAR MHz, profile",s->v.clocks[2],s->v.clocks[3],s->v.profile);
             read_radios(&s->v);
+            counters();
+            report("network counters, wifi",hooks[RX],hooks[TX],s->v.wifi);
             report("touch ready, shell polls, frames",atomic_load(&ready),atomic_load(&heartbeat),atomic_load(&frame_count));
             report("airplane, bluetooth, BT hardware",s->v.flight,s->v.bluetooth,ksceBtGetConfiguration());
         }
@@ -244,10 +370,12 @@ static int worker(SceSize len,void *arg) {
         if(got!=1 || t.reportNum>SCE_TOUCH_MAX_REPORT) {
             if(++errors>=15) {
                 atomic_store(&ready,0);
+                s->v.touch=0; atomic_store(&touch_lock,0);
                 atomic_store(&block,0);
                 dismiss(s);
                 s->mode=IDLE; s->v.reveal=0; s->power=NONE;
                 publish(&s->v);
+                manage_canvas(false);
                 sampling=false;
             }
             ksceKernelDelayThread(16667);
@@ -362,6 +490,67 @@ static int worker(SceSize len,void *arg) {
             previewing=false;
         }
         atomic_store(&block,captures(s));
+        atomic_store(&touch_lock,s->v.touch);
+        View *v=&s->v;
+        if(s->save_prefs) { preferences(v,true); s->save_prefs=false; }
+        if(v->reveal) s->skip_sample=true;
+        if(now-sample>=1000) {
+            unsigned span=now-sample;
+            sample=now;
+            unsigned frames=atomic_exchange(&submissions,0);
+            if(span<=1500) sample_fps(s,(int)((frames*1000u+span/2)/span));
+            else s->skip_sample=true;
+            unsigned down=atomic_exchange(&received,0),up=atomic_exchange(&sent,0);
+            if(checked && hooks[RX]>=0) v->rx=down/span;
+            if(checked && hooks[TX]>=0) v->tx=up/span;
+            if(v->reveal) {
+                v->remaining=kscePowerGetBatteryLifeTime();
+                v->battery=kscePowerGetBatteryLifePercent();
+                v->charging=kscePowerIsBatteryCharging()>0;
+            }
+        }
+        if(v->reveal) {
+            int info=atomic_load(&network_state);
+            v->ssh=(info&3)-1; v->ftp=(info>>2)-1;
+            v->ip=atomic_load(&ip_address); v->port=atomic_load(&ssh_port);
+            if(info && !service_logged) {
+                report("FTP module, SSH listener, IP ready",v->ftp,v->ssh,!!v->ip);
+                service_logged=true;
+            }
+        }
+        int failed=atomic_exchange(&network_error,0);
+        if(failed) {
+            v->radio_error=failed<=STOP_FTP?FTP:failed<=STOP_SSH?SSH:SETTINGS;
+            s->failed=now;
+        }
+        if(s->action==SHOT && !v->reveal && s->mode==IDLE) {
+            if(!shot_delay) shot_delay=now;
+            if(now-shot_delay>=220) {
+                v->shot=request_image(now);
+                shot_delay=0; s->action=NONE;
+            }
+        } else if((s->action==SETTINGS || s->action==SHELL) && !v->reveal) {
+            if(s->action==SHELL && ksceAppMgrIsExclusiveProcessRunning()) atomic_store(&network_error,RELAUNCH);
+            else atomic_store(&network_command,s->action==SETTINGS?OPEN_SETTINGS:RELAUNCH);
+            s->action=NONE;
+        } else if(s->action && s->action!=SHOT && s->action!=SETTINGS && s->action!=SHELL) {
+            s->failed=now;
+            if(s->action==PROFILE || s->action==TUNE) profile(v,s->action==TUNE);
+            if(s->action==DEVICES) devices(v,true);
+            if(s->action==SSH && v->ssh>=0) atomic_store(&network_command,v->ssh?STOP_SSH:START_SSH);
+            if(s->action==FTP && v->ftp>=0) atomic_store(&network_command,v->ftp?STOP_FTP:START_FTP);
+            s->action=NONE;
+        }
+        int result=finish_image(now);
+        if(result) v->shot=result;
+        if(v->reveal && v->detail && (detail!=v->detail || device!=v->bt_index || now-stamp>=1200)) {
+            details(v);
+            device=v->bt_index; stamp=now;
+        }
+        if(now<180000 && detail!=v->detail && (detail==PROFILE || detail==TUNE ||
+           v->detail==PROFILE || v->detail==TUNE || v->detail==STATS))
+            report("performance menu before, after, profile",detail,v->detail,v->profile);
+        detail=v->reveal?v->detail:NONE;
         if(previously_hidden && s->v.reveal) {
             refresh(s);
             SceCtrlData initial;
@@ -372,7 +561,7 @@ static int worker(SceSize len,void *arg) {
             if(changes++<4) report("airplane, bluetooth, error",s->v.flight,s->v.bluetooth,s->v.radio_error);
             radio_check=now;
         }
-        if(s->v.reveal && s->page && now-radio_check>=750) {
+        if(s->v.reveal && now-radio_check>=750) {
             read_radios(&s->v);
             radio_check=now;
         }
@@ -382,7 +571,13 @@ static int worker(SceSize len,void *arg) {
         }
         if(!s->page && changes<4) page_logged=false;
         apply(s);
-        publish(&s->v);
+        if(bench) {
+            benchmark(s,now,draws);
+            if(now>=180000) bench=false;
+        }
+        if(v->reveal) manage_canvas(true);
+        publish(v);
+        if(!v->reveal) manage_canvas(false);
         if(s->v.timer && now-tick>=1000) {
             ksceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
             tick=now;
@@ -398,8 +593,9 @@ static int worker(SceSize len,void *arg) {
                 else kscePowerRequestStandby();
             }
         }
-        ksceKernelDelayThread(s->mode==IDLE || s->mode==TRACK ? 8300 : 16667);
+        ksceKernelDelayThread(s->mode==TRACK ? 8300 : 16667);
     }
+    restore_clocks();
     if(sampling) ksceTouchSetSamplingState(0,SCE_TOUCH_SAMPLING_STATE_STOP);
     return 0;
 }
@@ -408,6 +604,7 @@ static void cleanup(void) {
     atomic_store(&ready,0);
     atomic_store(&block,0);
     atomic_store(&visible,0);
+    atomic_store(&counter,0); atomic_store(&touch_lock,0);
     for(int i=HOOKS-1;i>=0;i--)
         if(hooks[i]>=0) taiHookReleaseForKernel(hooks[i],ref[i]);
 }
@@ -448,5 +645,9 @@ int module_stop(SceSize args,const void *argp) {
     ksceKernelDeleteThread(thread);
     ksceIoRemove(GUARD);
     cleanup();
+    while(atomic_flag_test_and_set(&painting)) ksceKernelDelayThread(1000);
+    release_image();
+    if(canvas_id>=0) ksceKernelFreeMemBlock(canvas_id);
+    atomic_flag_clear(&painting);
     return SCE_KERNEL_STOP_SUCCESS;
 }

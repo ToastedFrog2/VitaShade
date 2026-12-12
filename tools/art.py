@@ -15,7 +15,26 @@ def label(name,s,sz):
     im=Image.new('L',(round(f.getlength(s))+3,sz+6))
     ImageDraw.Draw(im).text((1,sz),s,anchor='ls',font=f,fill=255)
     emit(name,im)
-label('title','Quick settings',32)
+label('title','Quick settings',26)
+# Dedicated high-resolution submenu lettering, independent of the compact tile labels.
+big=ImageFont.truetype(io.BytesIO(data),24)
+for n in range(32,127):
+    im=Image.new('L',(max(4,round(big.getlength(chr(n)))),31))
+    ImageDraw.Draw(im).text((0,24),chr(n),anchor='ls',font=big,fill=255)
+    emit('big'+str(n),im)
+out.append('static const unsigned char *const large[] = {'+','.join('big'+str(i) for i in range(32,127))+'};')
+for key,text in [('style','Style'),('settings','Settings'),('clock','CPU profiles'),('tune','Tune clocks'),
+                 ('stats','FPS stats'),('ftp','FTP server'),('ssh','SSH server'),('network','Network'),
+                 ('devices','BT devices'),('touch','Touch input'),('battery','Battery'),('storage','Storage')]:
+    label('h_'+key,text,29)
+for n,text in enumerate(('Wi-Fi','Network','BT devices','FTP server','SSH server','CPU profile','FPS counter','Screenshot','Touch input','Battery','Storage','Settings')):
+    label('t_extra'+str(n),text,20)
+f=ImageFont.truetype(io.BytesIO(data),17)
+for n in range(32,127):
+    im=Image.new('L',(max(3,round(f.getlength(chr(n)))),23))
+    ImageDraw.Draw(im).text((0,17),chr(n),anchor='ls',font=f,fill=255)
+    emit('g'+str(n),im)
+out.append('static const unsigned char *const glyphs[] = {'+','.join('g'+str(i) for i in range(32,127))+'};')
 label('t_Airplane','Airplane mode',19)
 for text in ('Sound','Dim','Keep awake','Sleep','Bluetooth','Reboot','Power off','Brightness','Volume'):
     label('t_'+text.split()[0],text,21)
@@ -25,7 +44,7 @@ for name,text in [('on','On'),('off','Off'),('muted','Muted'),('na','Unavailable
     label('s_'+name,text,16)
 for i,ch in enumerate('0123456789:%-'): label('n'+str(i),ch,21)
 out.append('static const unsigned char *const digits[] = {'+','.join('n'+str(i) for i in range(13))+'};')
-for icon in ('volume','mute','dim','sun','awake','sleep','close','plane','bluetooth','reboot','off'):
+for icon in ('volume','mute','dim','sun','awake','sleep','close','plane','bluetooth','reboot','off','wifi','net','phones','ftp','ssh','cpu','fps','shot','touch','battery','storage','settings'):
     k=4
     im=Image.new('L',(k*36,k*36))
     d=ImageDraw.Draw(im)
@@ -63,5 +82,40 @@ for icon in ('volume','mute','dim','sun','awake','sleep','close','plane','blueto
         line(18,1,18,17)
     if icon=='close':
         line(10,10,26,26); line(10,26,26,10)
+    def box(x,y,a,b,r=3):
+        d.rounded_rectangle(coords(x,y,a,b),k*r,outline=255,width=3*k)
+    if icon=='wifi':
+        for a in (9,16,23): d.arc(coords(18-a,30-a,18+a,30+a),224,316,255,width=3*k)
+        circle(18,29,2.6)
+    if icon=='net':
+        circle(18,18,15); circle(18,18,12,0)
+        d.ellipse(coords(11,4,25,32),outline=255,width=2*k)
+        line(4,18,32,18)
+    if icon=='phones':
+        d.arc(coords(3,4,33,34),180,360,255,width=3*k)
+        box(3,17,12,31); box(24,17,33,31)
+    if icon=='ftp':
+        line(3,14,3,7,14,7,18,11,32,11,32,30,3,30,3,14,32,14)
+    if icon=='ssh':
+        box(2,5,34,31,4); line(8,12,14,18,8,24); line(18,24,27,24)
+    if icon=='cpu':
+        box(7,7,29,29); box(13,13,23,23,1)
+        for i in (11,18,25):
+            line(i,2,i,7); line(i,29,i,34); line(2,i,7,i); line(29,i,34,i)
+    if icon=='fps':
+        line(5,4,5,31,33,31); line(9,23,16,15,22,19,32,7)
+    if icon=='shot':
+        line(3,11,11,11,14,6,22,6,25,11,33,11,33,30,3,30,3,11)
+        circle(18,20,7); circle(18,20,4,0)
+    if icon=='touch':
+        d.arc(coords(4,2,22,20),140,395,255,width=2*k)
+        line(13,24,13,10,17,10,17,18,29,21,27,33,14,33,6,23,9,21,13,24)
+    if icon=='battery':
+        box(2,9,31,28); line(34,14,34,23); line(7,18,12,18,15,14,19,23,22,18,26,18)
+    if icon=='storage':
+        box(3,5,33,16); box(3,20,33,31); circle(26,10,1.7); circle(26,25,1.7)
+    if icon=='settings':
+        for y,x in [(8,12),(18,24),(28,16)]:
+            line(2,y,33,y); circle(x,y,5); circle(x,y,2,0)
     emit('i_'+icon,im.resize((36,36),Image.Resampling.LANCZOS))
 (pathlib.Path(__file__).resolve().parents[1]/'src/art.h').write_text('\n'.join(out)+'\n')

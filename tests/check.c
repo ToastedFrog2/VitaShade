@@ -10,7 +10,109 @@ static void up(void) { touch(0,0,0); }
 static void settle(void) { for(int i=0;i<15;i++) up(); }
 static void tap(int x,int y) { touch(1,x,y); up(); }
 static void pull(int x,int y) { touch(1,x,5); touch(1,x,y); up(); settle(); }
+static void go_page(int n) {
+    for(int k=0;k<PAGES && s.page!=n;k++) {
+        int x=s.page<n?810:180;
+        touch(1,x,122); touch(1,960-x,122); settle();
+    }
+    assert(s.page==n && s.mode==OPEN);
+}
+static uint32_t canvas[WIDTH*PANEL];
+static void verify_cache(PanelCache *cache,const View *v,int expected) {
+    int updated=refresh_panel(cache,v,canvas);
+    assert(updated==expected);
+    uint32_t row[WIDTH];
+    for(int y=0;y<PANEL;y++) {
+        render_row(v,y,row);
+        for(int x=0;x<WIDTH;x++) assert(row[x]==canvas[y*WIDTH+x]);
+    }
+}
+static void check_cache(void) {
+    Shade sample={0};
+    init_shade(&sample);
+    View *v=&sample.v;
+    PanelCache cache={0};
+    v->reveal=PANEL;
+    verify_cache(&cache,v,PANEL);
+    v->reveal=300; v->fps=55;
+    verify_cache(&cache,v,0);
+    v->minutes=132; v->rx=330; v->battery=30;
+    verify_cache(&cache,v,TILE_Y);
+    for(int i=1;i<=TILES;i++) {
+        v->pressed=i; verify_cache(&cache,v,TILE_H);
+        v->pressed=NONE; verify_cache(&cache,v,TILE_H);
+    }
+    v->detail=PROFILE; verify_cache(&cache,v,PANEL);
+    v->pressed=BACK; verify_cache(&cache,v,PANEL);
+    v->detail=0; v->pressed=0; verify_cache(&cache,v,PANEL);
+    v->offset=WIDTH; verify_cache(&cache,v,201-TILE_Y);
+    v->light=82; verify_cache(&cache,v,55);
+    v->volume=13; verify_cache(&cache,v,PANEL);
+    v->volume=18; verify_cache(&cache,v,69);
+    v->volume=0; verify_cache(&cache,v,PANEL);
+    v->pressed=REBOOT; verify_cache(&cache,v,TILE_H);
+}
+static int live[]={333,111,166,111}, writes, blocked;
+static int read_clock(int d) { return live[d]; }
+static int write_clock(int d,int n) {
+    writes++;
+    if(blocked) return -1;
+    live[d]=n;
+    return 0;
+}
+#include "clocks.h"
+static void performance_checks(void) {
+    assert(clock_hour(0)==12 && !clock_pm(0));
+    assert(clock_hour(719)==11 && !clock_pm(719));
+    assert(clock_hour(720)==12 && clock_pm(720));
+    assert(clock_hour(1439)==11 && clock_pm(1439));
+    assert(clock_hour(18*60+42)==6 && clock_pm(18*60+42));
+    assert(clock_step(0,444,1,false)==444 && clock_step(0,444,1,true)==500);
+    assert(clock_step(1,222,1,true)==222 && clock_step(2,111,1,true)==166);
+    assert(clock_step(3,166,1,true)==166 && clock_step(3,83,-1,true)==83);
+    init_shade(&s); pull(475,240); go_page(3);
+    View *v=&s.v;
+    v->allow_500=true;
+    read_clocks(v);
+    tap(115,123); assert(v->detail==PROFILE);
+    tap(120,333); assert(v->detail==TUNE && v->pending_mhz==333);
+    tap(568,255); tap(568,255); assert(v->pending_mhz==500 && !s.action);
+    tap(811,260); assert(v->confirm==FOURTH && !s.action);
+    ms+=4100; up(); assert(!v->confirm && !s.action);
+    tap(810,260); tap(810,260); assert(s.action==TUNE && writes==0);
+    profile(v,true); s.action=NONE;
+    assert(live[0]==500 && v->profile==CUSTOM_MODE);
+    for(int k=1;k<4;k++) {
+        tap(120+225*k,160); assert(v->domain==k);
+        tap(570,260); tap(810,260); assert(s.action==TUNE);
+        profile(v,true); s.action=NONE;
+        assert(v->clock_status==CLOCK_OK && v->clocks[k]==v->pending_mhz);
+    }
+    live[2]=111; read_clocks(v); assert(v->clock_status==CLOCK_CHANGED);
+    tap(810,330); assert(v->detail==PROFILE);
+    tap(100,260); assert(s.action==PROFILE);
+    profile(v,false); s.action=NONE;
+    assert(live[0]==333 && live[1]==111 && live[2]==111 && live[3]==111 && v->profile==0);
+    blocked=1; tap(810,260); profile(v,false); s.action=NONE;
+    assert(v->clock_status==CLOCK_REJECTED && live[0]==333 && !v->profile);
+    blocked=0; v->allow_500=false;
+    assert(!change_clock(v,0,500) && !change_clock(v,3,444));
+    tap(330,330); assert(v->detail==STATS);
+    tap(110,260); assert(v->fps_on);
+    sample_fps(&s,30); assert(!v->samples);
+    tap(800,260); assert(v->detail==PROFILE);
+    tap(800,330); tap(890,35); settle();
+    sample_fps(&s,30); sample_fps(&s,60); sample_fps(&s,40);
+    assert(v->fps_min==40 && v->fps_max==60 && v->fps_mean==50 && v->samples==2);
+    pull(475,240); go_page(3); touch(1,335,118); ms+=610; up();
+    assert(v->detail==STATS && v->fps_on);
+    tap(335,260); assert(!v->samples);
+    tap(810,260); assert(!v->detail);
+    s=(Shade){0}; ms=0;
+}
 static void check(void) {
+    performance_checks();
+    check_cache();
     init_shade(&s); s.v.volume=18; s.v.ceiling=30;
     touch(1,100,EDGE+1); touch(1,100,240); assert(!captures(&s)); up();
     touch(1,100,2); touch(1,160,8); touch(1,160,200); up();
@@ -34,7 +136,10 @@ static void check(void) {
     s.v.ceiling=21; tap(SLIDER_END,AUDIO_Y); assert(s.v.volume==21);
     s.v.volume=-1; tap(105,100); assert(s.v.volume==-1);
     tap(563,121); assert(s.v.timer);
-    tap(850,127); assert(s.v.confirm && !s.power);
+    s.v.wifi=1; s.v.flight=0;
+    tap(850,127); assert(s.radio==WIFI && !s.power);
+    s.radio=NONE; s.v.flight=1; tap(850,127); assert(!s.radio);
+    s.v.flight=-1;
     ms+=CONFIRM_MS+1; up(); assert(!s.v.confirm);
     tap(850,127); tap(305,110); assert(!s.v.confirm && !s.power);
     touch(1,480,347); touch(1,480,315); settle(); assert(s.mode==OPEN);
@@ -44,7 +149,8 @@ static void check(void) {
     pull(70,180); ms+=20200; settle(); assert(!captures(&s));
     ms+=900000; up(); assert(!s.v.timer);
     ms=0xffffff80u; pull(150,180); assert(s.mode==OPEN);
-    tap(850,127); tap(850,127); settle(); assert(s.power && !captures(&s));
+    pull(450,155); assert(s.v.reveal==PANEL); go_page(4);
+    tap(571,130); tap(571,130); settle(); assert(s.power && !captures(&s));
 
     assert(s.power==SLEEP);
     s.power=NONE;
@@ -92,9 +198,67 @@ static void check(void) {
         s.power=NONE;
         pull(430,240); assert(!s.page && s.mode==OPEN);
     }
+    for(int n=1;n<PAGES;n++) {
+        touch(1,820,125); touch(1,280,120); settle(); assert(s.page==n);
+    }
+    touch(1,820,125); touch(1,280,120); settle(); assert(s.page==4);
+    tap(100,120); assert(s.v.detail==BATTERY); tap(100,30);
+    tap(300,120); assert(s.v.detail==STORAGE); tap(800,260);
+    go_page(3);
+    tap(320,125); assert(s.v.fps_on);
+    tap(320,125); assert(!s.v.fps_on);
+    tap(125,125); assert(s.v.detail==PROFILE);
+    tap(810,260); assert(s.action==PROFILE && s.v.profile==3);
+    s.action=NONE;
+    tap(815,332); assert(!s.v.detail && s.page==3 && !s.action && s.v.profile==3);
+    tap(125,125); tap(100,30); assert(!s.v.detail && s.page==3);
+    tap(820,125); assert(s.v.detail==TOUCHPAD);
+    tap(350,260); assert(s.v.touch==1); tap(575,260); assert(s.v.touch==2);
+    ms+=300000; settle(); assert(!s.v.touch && !captures(&s));
+    pull(480,190);
+    touch(1,810,120); ms+=610; up(); assert(s.v.detail==NETWORK); tap(110,37);
+    go_page(1);
+    touch(1,340,120); ms+=610; up(); assert(s.v.detail==DEVICES); tap(110,37);
+    go_page(2);
+    s.v.ftp=s.v.ssh=1;
+    for(int i=0;i<2;i++) {
+        tap(570+225*i,120); assert(s.v.detail==FTP+i);
+        s.action=NONE; tap(100,260); assert(!s.action);
+        tap(100,260); assert(s.action==FTP+i); tap(100,30);
+    }
+    Preferences saved=s.v.prefs;
+    saved.order[0]=DEVICES; saved.order[9]=SOUND;
+    assert(valid_prefs(&saved));
+    saved.order[1]=SOUND; assert(!valid_prefs(&saved));
+    tap(310,30); assert(s.v.detail==STYLE);
+    tap(115,265); tap(311,265); tap(521,265);
+    assert(s.v.prefs.accent==1 && s.v.prefs.shape==1 && s.v.prefs.opacity==1);
+    tap(100,30);
+    assert(s.v.reveal==PANEL);
     tap(897,45); settle();
+    /* A normal Settings tap can never request a shell restart. */
+    s.action=NONE;
+    pull(480,190); go_page(4);
+    tap(820,122); settle(); assert(s.action==SETTINGS && !captures(&s));
+    s.action=NONE;
+    pull(480,190); go_page(4);
+    touch(1,820,122); ms+=600; up(); assert(s.v.detail==SETTINGS && !s.action);
+    tap(110,265); assert(!s.action); ms+=CONFIRM_MS; up(); assert(!s.v.confirm);
+    tap(110,265); tap(110,265); settle(); assert(s.action==SHELL && !captures(&s));
+    s.action=NONE;
+    pull(480,190); go_page(3);
+    tap(580,118); settle(); assert(s.action==SHOT && !captures(&s));
+    s.action=NONE;
     /* Exercise every scanline with canaries, including unavailable readings. */
     uint32_t buf[WIDTH+2]={0};
+    for(int d=0;d<=STATS;d++) {
+        s.v.detail=d;
+        for(int j=0;j<HEIGHT;j++) {
+            render_row(&s.v,j,buf+1);
+            assert(!buf[0] && !buf[WIDTH+1]);
+        }
+    }
+    s.v.detail=0;
     for(int i=-1;i<=100;i++) {
         s.v.battery=i; s.v.volume=limit(i,-1,30); s.v.light=limit(i,1,100);
         s.v.minutes=i<0?-1:i*14;
@@ -123,7 +287,7 @@ static void check(void) {
             assert(buf[0]==0 && buf[WIDTH+1]==0);
         }
     }
-    for(int dx=0;dx<=WIDTH;dx++) {
+    for(int dx=0;dx<=(PAGES-1)*WIDTH;dx++) {
         s.v.offset=dx;
         for(int y=TILE_Y;y<TILE_Y+TILE_H;y++) {
             render_row(&s.v,y,buf+1);
@@ -133,39 +297,65 @@ static void check(void) {
     s.v.reveal=0;
     for(int i=0;i<150000;i++) {
         touch(rand()%5==0?2:rand()%2,rand()%960,rand()%544);
-        assert(s.v.offset>=0 && s.v.offset<=WIDTH);
+        assert(s.v.offset>=0 && s.v.offset<=(PAGES-1)*WIDTH);
         assert(s.v.reveal>=0 && s.v.reveal<=PANEL);
         assert(s.v.light>0 && s.v.light<=100);
         assert(s.v.volume>=-1 && s.v.volume<=30);
     }
-    puts("PASS: paging, power confirmation, radio requests, timers, gestures, all tile offsets, 5 resolutions, 150,000 random samples");
+    puts("PASS: 12h clock, clock limits, restore, overrides, FPS stats, pixel cache, CPU Back, five pages, touch locks, service confirmation, themes, power confirmation, radio requests, timers, gestures, all tile offsets, 5 resolutions, 150,000 random samples");
 }
-static void capture(void) {
+/* Drive the real gesture recognizer with sample settings for the README. */
+static void show(int duration,int tag) {
     uint32_t row[WIDTH];
-    printf("%d\n",s.v.reveal);
+    printf("%d %d %d\n",s.v.reveal,duration,tag);
     for(int i=PANEL-s.v.reveal;i<PANEL;i++) {
         render_row(&s.v,i,row);
         fwrite(row,sizeof row,1,stdout);
     }
 }
+static void click(int x,int y,int hold) {
+    touch(1,x,y); show(100,0); up(); show(hold,0);
+}
+static void next_page(int page,int delay) {
+    for(int x=840;x>=120;x-=80) { touch(1,x,123); show(30,0); }
+    for(int i=0;i<10 && s.mode!=OPEN;i++) { up(); show(20,0); }
+    settle(); assert(s.page==page);
+    show(delay,page==1?2:0);
+}
 static void demo(void) {
     init_shade(&s); s.v.light=65; s.v.volume=12; s.v.ceiling=30;
-    s.v.battery=87; s.v.minutes=18*60+42;
-    touch(1,490,5); capture();
-    for(int y=20;y<260;y+=21) { touch(1,490,y); capture(); }
-    for(int i=0;i<10;i++) { up(); capture(); }
-    s.v.flight=0; s.v.bluetooth=1;
-    tap(580,120); capture();
-    tap(580,120); capture();
-    tap(580,120); capture();
-    for(int x=800;x>=150;x-=50) { touch(1,x,120); capture(); }
-    for(int i=0;i<10;i++) { up(); capture(); }
-    for(int x=170;x<=810;x+=50) { touch(1,x,120); capture(); }
-    for(int i=0;i<10;i++) { up(); capture(); }
-    for(int x=607;x<=756;x+=12) { touch(1,x,LIGHT_Y); capture(); }
-    up(); capture();
-    for(int y=345;y>170;y-=21) { touch(1,490,y); capture(); }
-    for(int i=0;i<11;i++) { up(); capture(); }
+    s.v.wifi=s.v.ftp=s.v.ssh=1; s.v.rx=128; s.v.tx=28; s.v.remaining=253;
+    s.v.ip=0x0a0200c0; s.v.battery=87; s.v.minutes=18*60+42;
+    s.v.flight=0; s.v.bluetooth=1; s.v.clocks[0]=333; s.v.clocks[1]=166; s.v.clocks[2]=166; s.v.clocks[3]=111; s.v.allow_500=true;
+    s.v.health=94; s.v.cycles=125; s.v.capacity=2070; s.v.voltage=4025; s.v.temp=28;
+    touch(1,490,5); show(450,0);
+    for(int y=20;y<300;y+=28) { touch(1,490,y); show(30,0); }
+    for(int i=0;i<10;i++) { up(); show(20,0); }
+    show(1150,1);
+    click(590,120,220); click(590,120,220); click(590,120,470);
+    for(int x=615;x<=741;x+=14) { touch(1,x,LIGHT_Y); show(30,0); }
+    up(); show(370,0);
+    next_page(1,850);
+    next_page(2,950);
+    click(126,123,1240); click(813,252,310);
+    next_page(3,840);
+    click(132,120,1510);
+    click(143,331,680); click(575,261,540); click(575,261,860);
+    click(810,261,1200);
+    assert(s.v.pending_mhz==500 && s.v.confirm==FOURTH && !s.action);
+    click(345,162,740); click(575,261,920); click(807,331,480);
+    assert(s.v.detail==PROFILE && !s.v.confirm && !s.action);
+    s.v.fps_on=true;
+    s.v.fps=59; s.v.fps_mean=58; s.v.fps_max=60; s.v.fps_min=54; s.v.samples=38;
+    click(327,331,1640); click(815,261,520); click(812,332,460);
+    next_page(4,790);
+    click(124,123,1450); click(803,257,450);
+    click(305,35,730); click(139,260,380); click(345,260,410);
+    click(103,35,780);
+    for(int x=464;x<=620;x+=13) { touch(1,x,AUDIO_Y); show(30,0); }
+    up(); show(530,0);
+    for(int y=345;y>100;y-=23) { touch(1,490,y); show(30,0); }
+    for(int i=0;i<11;i++) { up(); show(20,0); }
 }
 int main(int argc,char **argv) {
     (void)argv;

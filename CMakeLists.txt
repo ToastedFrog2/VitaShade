@@ -14,8 +14,8 @@ target_link_libraries(shade gcc taihenForKernel_stub SceThreadmgrForDriver_stub
   SceSysclibForDriver_stub SceIofilemgrForDriver_stub)
 vita_create_self(VitaShade.skprx shade UNSAFE CONFIG kernel.yml)
 vita_create_stubs(bridge shade kernel.yml KERNEL)
-add_executable(audio src/audio.c)
+add_executable(audio src/audio.c src/services.c)
 add_dependencies(audio bridge)
 target_link_libraries(audio "${CMAKE_CURRENT_BINARY_DIR}/libVitaShade_stub.a"
-  SceLibKernel_stub SceKernelThreadMgr_stub SceRtc_stub SceTouch_stub SceAVConfig_stub SceIofilemgr_stub gcc)
-vita_create_self(VitaShadeAudio.suprx audio CONFIG audio.yml)
+  SceLibKernel_stub taihen_stub SceAppMgr_stub SceKernelModulemgr_stub_weak SceNetCtl_stub_weak SceKernelThreadMgr_stub SceRtc_stub SceTouch_stub SceAVConfig_stub SceIofilemgr_stub gcc)
+vita_create_self(VitaShadeAudio.suprx audio UNSAFE CONFIG audio.yml)

@@ -11,7 +11,7 @@
 extern int sceAVConfigGetVolCtrlEnable(SceUInt32 *,SceBool *,SceBool *);
 extern int sceAVConfigWriteRegSystemVol(int);
 static atomic_int running;
-static SceUID tid=-1;
+static SceUID tid=-1,services=-1;
 static void status_line(int tid_value,int result,int volume) {
     char line[104];
     int n=sceClibSnprintf(line,sizeof line,"thread %d, result %d, volume %d\n",tid_value,result,volume);
@@ -25,17 +25,20 @@ static int service(SceSize len,void *arg) {
     /* SceShell loads plugins before it finishes registering its PID. */
     sceKernelDelayThread(3500000);
     int minutes=-1, clock_in=0,previous=-2,until_audio=0;
+    int active=0;
     shadeFront(0,0,0,0);
     while(atomic_load(&running)) {
         SceTouchData data;
+        data.reportNum=0;
         if(sceTouchPeek(SCE_TOUCH_PORT_FRONT,&data,1)>0 && data.reportNum) {
             const SceTouchReport *r=data.report;
             shadeFront(data.reportNum,r->id,r->x,r->y);
         }
         if(until_audio>0) {
-            sceKernelDelayThread(8300);
-            until_audio-=8;
-            clock_in-=8;
+            int tick=(active || data.reportNum)?8:16;
+            sceKernelDelayThread(tick==8?8300:16667);
+            until_audio-=tick;
+            clock_in-=tick;
             continue;
         }
         SceUInt32 ctrl=0;
@@ -62,7 +65,8 @@ static int service(SceSize len,void *arg) {
         if(level>cap) level=cap;
         if(n>=0 && level>=0 && sceAVConfigSetSystemVol(level)>=0 && (cmd&SAVE))
             sceAVConfigWriteRegSystemVol(level);
-        until_audio=cmd&ACTIVE?32:200;
+        active=cmd&ACTIVE;
+        until_audio=active?32:200;
     }
     return 0;
 }
@@ -77,10 +81,20 @@ int module_start(SceSize args,const void *argp) {
         sceKernelDeleteThread(tid);
         return SCE_KERNEL_START_FAILED;
     }
+    services=sceKernelCreateThread("ShadeServices",servicesThread,0x60,0x6000,0,0,NULL);
+    if(services<0) services=sceKernelCreateThread("ShadeServices",servicesThread,0x10000100,0x6000,0,0,NULL);
+    if(services>=0 && sceKernelStartThread(services,0,NULL)<0) {
+        sceKernelDeleteThread(services); services=-1;
+    }
     return SCE_KERNEL_START_SUCCESS;
 }
 int module_stop(SceSize args,const void *argp) {
     atomic_store(&running,0);
+    stopServices();
+    if(services>=0) {
+        if(sceKernelWaitThreadEnd(services,NULL,NULL)<0) return SCE_KERNEL_STOP_FAIL;
+        sceKernelDeleteThread(services);
+    }
     if(sceKernelWaitThreadEnd(tid,NULL,NULL)<0) return SCE_KERNEL_STOP_FAIL;
     sceKernelDeleteThread(tid);
     return SCE_KERNEL_STOP_SUCCESS;

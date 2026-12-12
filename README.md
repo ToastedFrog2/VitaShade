@@ -1,5 +1,7 @@
 # VitaShade
 
+*Updated December 11, 2026*
+
 A pull-down Quick settings panel for a handheld PS Vita running taiHEN. This is an experimental kernel plugin. Back up your active configuration before installing.
 
 ![VitaShade 0.3.1 demo showing all five pages, CPU profiles, battery details and style controls](preview.gif)
@@ -65,3 +67,7 @@ Install [VitaSDK](https://vitasdk.org/) with taiHEN stubs, CMake and Make. Set V
 The letter and icon masks are included. Optional preview regeneration uses Pillow with `./test.sh preview`. Set PYTHON to the desired interpreter. To regenerate src/art.h, run `python3 tools/art.py` with Pillow and internet access. That script verifies the Lato Bold source by SHA-256. See [the Lato license](tools/Lato-OFL.txt).
 
 Technical references include [VitaSDK headers](https://github.com/vitasdk/vita-headers), [reVita](https://github.com/MERLev/reVita), [PSVshell](https://github.com/Electry/PSVshell) and [Quick Menu Plus](https://github.com/psv-plugins-archive/QuickMenuPlus), [VitaShell power actions](https://github.com/TheOfficialFloW/VitaShell/blob/master/settings.c) and [vitaQmBluetooth](https://github.com/Robpol86/vitaQmBluetooth).
+
+## Support
+
+❤️ If you'd like to support my work, [donate on Ko-fi](https://ko-fi.com/toastedfrog).

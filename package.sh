@@ -13,7 +13,7 @@ files = {}
 for name in ('VitaShade.skprx','VitaShadeAudio.suprx'):
     files[name] = (Path('build') / name).read_bytes()
 files['SHA256SUMS'] = ''.join(f'{sha256(data).hexdigest()}  {name}\n' for name,data in files.items()).encode()
-for name in ('README.md','config-snippet.txt','tools/Lato-OFL.txt','preview.gif','preview.png','more.png'):
+for name in ('README.md','config-snippet.txt','tools/Lato-OFL.txt','preview.gif'):
     files[name] = Path(name).read_bytes()
 with TemporaryDirectory(dir='.') as tmp:
     path = Path(tmp) / 'VitaShade.zip'

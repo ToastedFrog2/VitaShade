@@ -10,8 +10,6 @@ Swipe down from the top of the PS Vita screen to adjust brightness and volume, t
 
 The demo shows all five pages with sample readings.
 
-![Airplane mode, Bluetooth and power controls](more.png)
-
 ## Manual installation
 
 1. Extract `VitaShade-v0.4.zip` and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.

@@ -18,11 +18,9 @@ palette=None
 while True:
     head=stream.readline()
     if not head: break
-    rows,duration,tag=map(int,head.split())
+    rows,duration,_=map(int,head.split())
     frame=wall.copy()
     if rows: frame.paste(Image.frombytes('RGBA',(w,rows),stream.read(rows*w*4)),(0,0))
-    if tag:
-        frame.save({1:'preview.png',2:'more.png'}[tag])
     if palette is None:
         # Reserve colors for the background, tile states and antialiased type.
         colors=wall.quantize(colors=80).getpalette()[:240]

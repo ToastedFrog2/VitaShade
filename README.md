@@ -8,82 +8,25 @@ Swipe down from the top of the PS Vita screen to adjust brightness and volume, t
 
 ![VitaShade 0.4 demo on LiveArea with clock tuning, FPS stats and larger menus](preview.gif)
 
-The demo shows all five pages with sample readings. The [first-time installation guide](#manual-installation) walks you through both files and the two lines to add in VitaShell.
+The demo shows all five pages with sample readings.
 
 ![Airplane mode, Bluetooth and power controls](more.png)
 
 ## Manual installation
 
-You’ll need a modded PS Vita with taiHEN running, [VitaShell](https://github.com/TheOfficialFloW/VitaShell/releases) installed, a computer and a USB data cable. VitaShade loads when the Vita starts. It doesn’t add an app bubble.
+1. Extract `VitaShade-v0.4.zip` and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
+2. Use `ux0:tai/config.txt` if it exists, otherwise `ur0:tai/config.txt`. Back up the file, then open it in VitaShell.
+3. Add each path under its matching heading. Keep existing entries and only add a heading if it’s missing.
 
-These steps use **×** to confirm and **○** to go back. If your Vita uses **○** to confirm, swap those two buttons in the instructions.
+   ```text
+   *KERNEL
+   ur0:tai/VitaShade.skprx
 
-### 1. Download and unzip VitaShade
+   *main
+   ur0:tai/VitaShadeAudio.suprx
+   ```
 
-Download [VitaShade-v0.4.zip](https://github.com/ToastedFrog2/VitaShade/releases/download/v0.4/VitaShade-v0.4.zip) and extract it on your computer. GitHub also offers **Source code** archives. Those are for building the plugin yourself.
-
-Only two files from the ZIP go on the Vita.
-
-| File | What it does |
-| --- | --- |
-| `VitaShade.skprx` | Opens the panel and handles gestures |
-| `VitaShadeAudio.suprx` | Connects the panel to the system clock and volume controls |
-
-### 2. Copy both files to the Vita
-
-1. Open **VitaShell**. Press **START** and set **SELECT button** to **USB**. Set **USB device** to the storage you use as `ux0:` (for example, your memory card or SD2Vita).
-2. Close the settings, connect the Vita to the computer and press **SELECT**. Open the Vita drive on the computer.
-3. Create a folder called `VitaShade` at the top of the drive and copy the two files into it. Eject the drive on the computer, then press **○** on the Vita to end USB mode.
-4. In VitaShell, open `ux0:` → `VitaShade`. Mark both files with **□**, press **△** and choose **Copy**.
-5. Press **○** until you reach the list of drives. Open `ur0:` and look for the `tai` folder. If it’s missing, use the **△** menu to create a folder named `tai`. Open `tai`, press **△** and choose **Paste**. Confirm the copy.
-
-Check that both files appear directly inside `ur0:tai/`. The paths should be `ur0:tai/VitaShade.skprx` and `ur0:tai/VitaShadeAudio.suprx`.
-
-### 3. Find and back up config.txt
-
-The Vita reads a text file called `config.txt` to decide which plugins to load.
-
-1. Look for `ux0:tai/config.txt` first. If it exists, use that file. Otherwise use `ur0:tai/config.txt`. Edit only one file. Both plugin paths still start with `ur0:`.
-2. Highlight `config.txt` and choose **△ → Copy**. Go to `ux0:VitaShade/` and choose **△ → Paste**. This gives you a backup to restore if you make a mistake.
-3. Return to the original `tai` folder. Highlight the original `config.txt` and press **×** to open it.
-
-If neither folder contains `config.txt`, check that homebrew is active before continuing. Use [config-snippet.txt](config-snippet.txt) as a reference only. Replacing your configuration with it would erase the other entries.
-
-### 4. Add two lines in VitaShell
-
-Each line beginning with `*` starts a section. Keep the existing lines in place. Add each VitaShade path once, on its own line, before the next section begins.
-
-**Under `*KERNEL`**
-
-Highlight the last line of the section, or the heading itself if the section is empty. Press **△ → Insert empty line**, highlight the new line and press **×**. Enter this path exactly, accept it on the keyboard and return to the list of lines.
-
-```text
-ur0:tai/VitaShade.skprx
-```
-
-**Under `*main`**
-
-Repeat those steps in the `*main` section and enter this path.
-
-```text
-ur0:tai/VitaShadeAudio.suprx
-```
-
-If a heading is missing, add it on a new line at the end of the file, then add its path below it. Keep the asterisk and capitalization. Leave existing headings in place without duplicating them.
-
-### 5. Save, restart and try the panel
-
-1. Press **○** to close the line editor, then **○** again if needed to exit the file. When VitaShell asks whether to save, press **×** to confirm.
-2. Reopen `config.txt` and check that each path is under the correct heading. Close VitaShell, power the Vita off completely and turn it back on. If you normally activate homebrew after a restart, do that now.
-3. On the home screen (LiveArea), start at the very top edge of the touchscreen, drag one finger down toward the middle and lift. The **Quick settings** panel should appear. Tap **×** in the top right to close it.
-
-### If the panel doesn’t open
-
-Check the two filenames in `ur0:tai/` and the spelling of both lines in the active `config.txt`. If the panel opens but the clock or volume is missing, check the `*main` entry. Restart after saving any corrections.
-
-### Uninstall
-
-Remove only the two VitaShade paths from `config.txt`. Keep the headings and all other lines. Save, restart, then delete `VitaShade.skprx` and `VitaShadeAudio.suprx` from `ur0:tai/`.
+4. Save `config.txt`, reboot the Vita, then swipe down from the top of the home screen to open VitaShade.
 
 ## Optional server plugins
 
@@ -155,10 +98,12 @@ The 500 MHz option requires the [LOLIcon](https://github.com/dots-tb/LOLIcon) ke
 
 ## Troubleshooting
 
+* If only the clock and volume are missing, check the `VitaShadeAudio.suprx` path under `*main`.
+* To uninstall, remove the two VitaShade paths from `config.txt`, save and reboot, then delete both plugin files.
 * Startup diagnostics are in `ur0:data/VitaShade.log` and `ur0:data/VitaShadeAudio.log`. For a one-time performance check, create an empty `ur0:data/VitaShade.benchmark` before reboot. Within three minutes, open the first page and leave it still for six seconds. The plugin removes the marker at startup and logs direct and cached frame submission rates (hundredths of FPS) and average paint times (microseconds). These measurements cover the overlay only. The first file records initial touch detection, radio settings and up to four panel openings and closings. It does not store touch coordinates.
 * During the first three minutes after boot, creating an empty `ur0:data/VitaShade.preview` file requests a one-time test pull. It exercises the panel without generating input in another app. It cannot verify the physical touch sensor.
 * A boot guard uses `ur0:data/VitaShade.pending`. After 30 seconds of normal startup the plugin removes it. If startup is interrupted and the marker remains, VitaShade skips loading on the next boot. Resolve any plugin conflict, then remove the marker to retry.
-* If startup fails, hold L while booting to skip plugins on supported taiHEN setups. Restore the backup from `ux0:VitaShade/config.txt` to its original location or remove only the two VitaShade paths. Save and restart.
+* If startup fails, hold L while booting to skip plugins on supported taiHEN setups. Restore your `config.txt` backup or remove only the two VitaShade paths. Save and restart.
 * Rendering requires fresh display frames. Static screens, other overlays, compatibility modes, lock screens and games that handle touch differently may behave differently. Input capture times out if drawing stops. The initiating contact can reach an app before the downward motion is recognized.
 
 ## Build from source

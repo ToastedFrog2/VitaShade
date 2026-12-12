@@ -1,9 +1,5 @@
-# VitaShade installation example
-# Open the original config.txt in VitaShell. Keep the rest of the file intact.
-# Use ux0:tai/config.txt if present, otherwise use ur0:tai/config.txt.
-# Copy both plugin files to ur0:tai/ regardless of which config.txt you edit.
-# Add each path once under its matching heading, before the next section.
-# Only add a heading if it is missing. Save config.txt and restart the Vita.
+# Edit ux0:tai/config.txt if present, otherwise ur0:tai/config.txt.
+# Add each path once under its heading. Keep existing entries.
 
 *KERNEL
 ur0:tai/VitaShade.skprx

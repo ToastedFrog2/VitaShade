@@ -6,7 +6,7 @@
 
 static Shade s;
 static uint32_t ms=0;
-static void touch(int n,int x,int y) { step(&s,ms+=17,n,7,x,y); }
+static void touch(int n,int x,int y) { step(&s,ms+=17,n,7,x,y,false); }
 static void up(void) { touch(0,0,0); }
 static void settle(void) { for(int i=0;i<15;i++) up(); }
 static void tap(int x,int y) { touch(1,x,y); up(); }
@@ -138,8 +138,8 @@ static void audio_checks(void) {
     verify_cache(&cache,v,PANEL);
     assert(canvas[AUDIO_Y*WIDTH+SLIDER_END-10]==0xfffff6f4u);
     ui.mode=OPEN;
-    step(&ui,100,1,1,SLIDER_X,AUDIO_Y);
-    step(&ui,117,0,1,0,0);
+    step(&ui,100,1,1,SLIDER_X,AUDIO_Y,false);
+    step(&ui,117,0,1,0,0,false);
     assert(!ui.dirty_volume && !ui.save_volume);
     sync_audio(&link,&ui,base+6700,(21<<6)|1,false);
     assert(v->volume==0 && !v->audio_offline && v->ceiling==21);
@@ -176,8 +176,8 @@ static void check(void) {
     touch(1,400,3); touch(1,400,120); assert(s.v.reveal==117 && captures(&s));
     touch(2,400,123); settle(); assert(!captures(&s));
     touch(1,200,2); touch(1,200,150);
-    step(&s,ms+=17,1,3,200,160); settle(); assert(!captures(&s));
-    pull(855,120); assert(s.mode==OPEN && !s.v.confirm && s.v.reveal==PANEL);
+    step(&s,ms+=17,1,3,200,160,false); settle(); assert(!captures(&s));
+    pull(SYSTEM_CORNER_X-1,120); assert(s.mode==OPEN && !s.v.confirm && s.v.reveal==PANEL);
     tap(105,100); assert(s.v.volume==0 && s.save_volume);
     tap(105,100); assert(s.v.volume==18);
     tap(305,109); assert(s.v.dim && s.v.light==8);
@@ -197,7 +197,20 @@ static void check(void) {
     touch(1,480,347); touch(1,480,315); settle(); assert(s.mode==OPEN);
     touch(1,480,347); touch(1,480,220); settle(); assert(!captures(&s));
     pull(1,450); tap(600,500); settle(); assert(!captures(&s));
-    pull(959,190); tap(893,48); settle(); assert(!captures(&s));
+    /* The first contact decides who owns the whole swipe. */
+    for(int x=SYSTEM_CORNER_X;x<WIDTH;x++) {
+        touch(1,x,EDGE); assert(s.mode==PASS && !captures(&s));
+        touch(1,x,210); assert(!s.v.reveal && !captures(&s));
+        up(); assert(s.mode==IDLE);
+    }
+    tap(919,20); assert(s.mode==IDLE && !captures(&s));
+    touch(1,950,1); touch(1,780,40); touch(1,520,240);
+    assert(s.mode==PASS && !captures(&s) && !s.v.reveal);
+    up();
+    /* In a game the right edge still works, and the close button always works. */
+    step(&s,ms+=17,1,7,959,4,true);
+    touch(1,959,190); up(); settle(); assert(s.mode==OPEN && captures(&s));
+    tap(893,48); settle(); assert(!captures(&s));
     pull(70,180); ms+=20200; settle(); assert(!captures(&s));
     ms+=900000; up(); assert(!s.v.timer);
     ms=0xffffff80u; pull(150,180); assert(s.mode==OPEN);
@@ -265,8 +278,12 @@ static void check(void) {
     tap(815,332); assert(!s.v.detail && s.page==3 && !s.action && s.v.profile==3);
     tap(125,125); tap(100,30); assert(!s.v.detail && s.page==3);
     tap(820,125); assert(s.v.detail==TOUCHPAD);
-    tap(350,260); assert(s.v.touch==1); tap(575,260); assert(s.v.touch==2);
-    ms+=300000; settle(); assert(!s.v.touch && !captures(&s));
+    tap(350,260); assert(s.v.rear_locked && s.v.seconds==300);
+    tap(100,260); assert(!s.v.rear_locked && !s.v.seconds);
+    tap(350,260); tap(810,260); assert(!s.v.detail && s.v.rear_locked);
+    tap(890,40); settle(); assert(s.v.rear_locked && !captures(&s));
+    pull(490,190); assert(s.mode==OPEN && s.v.rear_locked);
+    ms+=300000; settle(); assert(!s.v.rear_locked && !captures(&s));
     pull(480,190);
     touch(1,810,120); ms+=610; up(); assert(s.v.detail==NETWORK); tap(110,37);
     go_page(1);
@@ -354,7 +371,7 @@ static void check(void) {
         assert(s.v.light>0 && s.v.light<=100);
         assert(s.v.volume>=-1 && s.v.volume<=30);
     }
-    puts("PASS: audio dropout, reconnect, stale command expiry, 12h clock, clock limits, restore, overrides, FPS stats, pixel cache, CPU Back, five pages, touch locks, service confirmation, themes, power confirmation, radio requests, timers, gestures, all tile offsets, 5 resolutions, 150,000 random samples");
+    puts("PASS: audio dropout, reconnect, stale command expiry, 12h clock, clock limits, restore, overrides, FPS stats, pixel cache, CPU Back, five pages, system corner, game swipes, rear lock, service confirmation, themes, power confirmation, radio requests, timers, gestures, all tile offsets, 5 resolutions, 150,000 random samples");
 }
 /* Drive the real gesture recognizer with sample settings for the README. */
 static void show(int duration,int tag) {

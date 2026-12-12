@@ -162,7 +162,7 @@ static void tile(Row r,const View *v,int at,int x,int y,int h) {
     case PROFILE: on=v->profile; sub=profiles[on]; break;
     case FPS: on=v->fps_on; sub=on?"On / hold stats":"Hold for stats"; break;
     case SHOT: sub=v->shot<0?"Save failed":v->shot?"Saved":"Capture"; break;
-    case TOUCHPAD: on=v->touch; sub=on==2?"Rear locked":on?"Front locked":"Both enabled"; break;
+    case TOUCHPAD: on=v->rear_locked; sub=on?"Rear locked":"Rear enabled"; break;
     case BATTERY: sub="Health"; break;
     case STORAGE: sub="Free space"; break;
     case SLEEP: sub="Standby"; break;
@@ -322,10 +322,10 @@ static void detail(Row r,const View *v) {
         reading(r,38,318,v->samples," one-second samples",SOFT);
         break;
     case TOUCHPAD:
-        text(r,38,122,"Pause front or rear touch for five minutes.",WHITE);
-        if(v->touch) reading(r,38,165,v->seconds," seconds left",a);
-        else text(r,38,165,"You can still pull down to open VitaShade.",SOFT);
-        buttons[0]="Both enabled"; buttons[1]="Lock front"; buttons[2]="Lock rear"; selected=v->touch; break;
+        text(r,38,122,"Pause the rear touchpad for five minutes.",WHITE);
+        if(v->rear_locked) reading(r,38,165,v->seconds," seconds left",a);
+        else text(r,38,165,"The touchscreen stays enabled.",SOFT);
+        buttons[0]="Rear enabled"; buttons[1]="Lock rear"; selected=v->rear_locked; break;
     case BATTERY:
         metric(r,0,"Health",v->health,"%",a);
         metric(r,1,"Cycles",v->cycles,"",WHITE);

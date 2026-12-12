@@ -161,7 +161,11 @@ static void choice(Shade *s,uint32_t now) {
         if(i==3) v->detail=v->stats_from_profile?PROFILE:NONE;
         return;
     case TOUCHPAD:
-        if(i<3) { v->touch=i; s->touch_start=now; v->seconds=i?300:0; }
+        if(i<2) {
+            v->rear_locked=i==1;
+            s->rear_start=now;
+            v->seconds=v->rear_locked?300:0;
+        }
         break;
     case DEVICES:
         if(v->bt_count>0 && i<2)
@@ -252,11 +256,11 @@ static void tap(Shade *s,uint32_t now) {
     case CLOSE: case BACKDROP: dismiss(s); break;
     }
 }
-void step(Shade *s,uint32_t ms,int count,int id,int x,int y) {
+void step(Shade *s,uint32_t ms,int count,int id,int x,int y,bool app_in_front) {
     View *v=&s->v;
-    if(v->touch) {
-        uint32_t elapsed=ms-s->touch_start;
-        if(elapsed>=300000) v->touch=v->seconds=0;
+    if(v->rear_locked) {
+        uint32_t elapsed=ms-s->rear_start;
+        if(elapsed>=300000) { v->rear_locked=false; v->seconds=0; }
         else v->seconds=300-(int)(elapsed/1000);
     }
     if(v->confirm && ms-s->armed>=CONFIRM_MS && !v->progress) {
@@ -292,7 +296,10 @@ void step(Shade *s,uint32_t ms,int count,int id,int x,int y) {
         s->sx=x; s->sy=y; s->down=ms; s->finger=id;
         if(!v->reveal) {
             s->page=v->offset=v->detail=0;
-            s->mode=y<=EDGE?TRACK:PASS;
+            /* PASS leaves the entire contact with the system, including
+             * diagonal unlock gestures that cross out of the corner. */
+            bool reserved=!app_in_front && in_system_corner(x,y);
+            s->mode=y<=EDGE && !reserved?TRACK:PASS;
             return;
         }
         s->mode=PRESS;

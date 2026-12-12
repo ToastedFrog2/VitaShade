@@ -17,7 +17,7 @@ static tai_hook_ref_t ref[HOOKS];
 static SceUID hooks[HOOKS],thread=-1;
 static atomic_int running,block,ready,visible;
 static atomic_uint frame_count,draw_count,submissions;
-static atomic_int touch_lock,counter;
+static atomic_int rear_lock,counter;
 #include "extras.h"
 #include "capture.h"
 static atomic_uint front_sample,front_seq;
@@ -125,7 +125,9 @@ static int filter(unsigned port,SceTouchData *buf,unsigned n,int got) {
             if((unsigned)pt->x<1920 && (unsigned)pt->y<1088)
                 remember(last->reportNum,pt->id,pt->x,pt->y);
         }
-        if(!(port==0 && atomic_load(&block)) && atomic_load(&touch_lock)!=(int)port+1) return got;
+        /* Only a captured panel gesture may consume front input. */
+        if(port==SCE_TOUCH_PORT_FRONT && !atomic_load(&block)) return got;
+        if(port==SCE_TOUCH_PORT_BACK && !atomic_load(&rear_lock)) return got;
         for(int i=0;i<got;i++) {
             /* Driver calls normally supply kernel buffers. Use the system copy
              * service if a caller instead supplied a user address. */
@@ -317,6 +319,17 @@ static void apply(Shade *s) {
         s->dirty_volume=s->save_volume=false;
     }
 }
+/* Query only on initial contact in the top-right trigger area. Treat
+ * unknown owners as system UI during wake and LiveArea transitions. */
+static bool app_owns_screen(void) {
+    SceUID shell=ksceKernelSysrootGetShellPid();
+    if(shell<=0) return false;
+    SceDisplayFrameBufInfo info={0};
+    info.size=sizeof info;
+    if(ksceDisplayGetProcFrameBufInternal(-1,ksceDisplayGetPrimaryHead(),0,&info)<0)
+        return false;
+    return info.framebuf.base && info.pid>0 && info.pid!=KERNEL_PID && info.pid!=shell;
+}
 static Shade ui;
 static int worker(SceSize len,void *arg) {
     Shade *s=&ui;
@@ -342,14 +355,14 @@ static int worker(SceSize len,void *arg) {
     int demo=0;
     unsigned gestures=0,opened=0,closed=0;
     bool was_open=false,previewing=false;
-    report("VitaShade 0.4.1: display, touch, shell PID",hooks[FRAME],hooks[PEEK],ksceKernelSysrootGetShellPid());
+    report("VitaShade 0.4.2: display, touch, shell PID",hooks[FRAME],hooks[PEEK],ksceKernelSysrootGetShellPid());
     unsigned radio_check=0,changes=0;
-    bool page_logged=false,ps_down=false;
+    bool page_logged=false,ps_down=false,corner_logged=false;
     while(atomic_load(&running)) {
         unsigned us=ksceKernelGetSystemTimeLow();
         unsigned elapsed=us-prev;
         carry+=elapsed; prev=us;
-        if(elapsed>1000000u) { s->v.touch=0; atomic_store(&touch_lock,0); }
+        if(elapsed>1000000u) { s->v.rear_locked=false; atomic_store(&rear_lock,0); }
         if(elapsed>1000000u && (s->v.timer || captures(s))) {
             dismiss(s); s->v.reveal=0; s->v.timer=TIMER_OFF; s->power=NONE;
         }
@@ -385,7 +398,7 @@ static int worker(SceSize len,void *arg) {
         if(got!=1 || t.reportNum>SCE_TOUCH_MAX_REPORT) {
             if(++errors>=15) {
                 atomic_store(&ready,0);
-                s->v.touch=0; atomic_store(&touch_lock,0);
+                s->v.rear_locked=false; atomic_store(&rear_lock,0);
                 atomic_store(&block,0);
                 dismiss(s);
                 s->mode=IDLE; s->v.reveal=0; s->power=NONE;
@@ -481,8 +494,15 @@ static int worker(SceSize len,void *arg) {
             s->mode=WAIT_UP;
         } else {
             SceTouchReport *p=t.report;
-            step(s,now,t.reportNum,t.reportNum?p->id:0,
-                 t.reportNum?limit(p->x/2,0,959):0,t.reportNum?limit(p->y/2,0,543):0);
+            int x=t.reportNum?limit(p->x/2,0,WIDTH-1):0;
+            int y=t.reportNum?limit(p->y/2,0,HEIGHT-1):0;
+            bool corner=s->mode==IDLE && !s->v.reveal && t.reportNum==1 && in_system_corner(x,y);
+            bool app=corner && app_owns_screen();
+            step(s,now,t.reportNum,t.reportNum?p->id:0,x,y,app);
+            if(corner && !corner_logged && now<180000) {
+                corner_logged=true;
+                report("corner: app, passed through, captured",app,s->mode==PASS,captures(s));
+            }
         }
         if(!previewing && s->mode==TRACK && gestures<4) {
             if(now==s->down && ++gestures==1)
@@ -507,7 +527,7 @@ static int worker(SceSize len,void *arg) {
             previewing=false;
         }
         atomic_store(&block,captures(s));
-        atomic_store(&touch_lock,s->v.touch);
+        atomic_store(&rear_lock,s->v.rear_locked);
         View *v=&s->v;
         /* Only poll the RTC while drawing. Audio stalls must never blank the
          * header. Fall back to the shell on systems where RTC reads fail. */
@@ -667,7 +687,7 @@ static void cleanup(void) {
     atomic_store(&ready,0);
     atomic_store(&block,0);
     atomic_store(&visible,0);
-    atomic_store(&counter,0); atomic_store(&touch_lock,0);
+    atomic_store(&counter,0); atomic_store(&rear_lock,0);
     for(int i=HOOKS-1;i>=0;i--)
         if(hooks[i]>=0) taiHookReleaseForKernel(hooks[i],ref[i]);
 }

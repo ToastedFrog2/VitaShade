@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { WIDTH=960, HEIGHT=544, PANEL=368, EDGE=58, PULL=70,
+enum { WIDTH=960, HEIGHT=544, PANEL=368, EDGE=58, PULL=70, SYSTEM_CORNER_X=WIDTH-160,
        TILE_X=36, TILE_STEP=225, TILE_W=213, TILE_Y=79, TILE_H=90,
        SLIDER_X=222, SLIDER_END=825, LIGHT_Y=227, AUDIO_Y=292,
        PAGES=5, TILES=20, PAGE_THRESHOLD=68, HOLD_MS=900, CONFIRM_MS=4000 };
@@ -28,7 +28,8 @@ typedef struct {
     int profile, clocks[CLOCK_COUNT], domain, pending_mhz, clock_status;
     bool allow_500, stats_from_profile;
     int fps, fps_min, fps_max, fps_mean, samples;
-    int touch, seconds, shot, bt_index, bt_count, bt_state;
+    bool rear_locked;
+    int seconds, shot, bt_index, bt_count, bt_state;
     char device[36];
     int health, cycles, temp, voltage, capacity, free_mb[4];
     int reveal, light, volume, ceiling, minutes, battery, pressed;
@@ -42,7 +43,7 @@ typedef struct {
     unsigned fps_sum;
     bool skip_sample;
     bool save_prefs;
-    uint32_t touch_start;
+    uint32_t rear_start;
     uint32_t last, down, armed, started, failed;
     bool dirty_light, dirty_volume, save_light, save_volume;
 } Shade;
@@ -55,7 +56,10 @@ typedef struct {
 } PanelCache;
 int refresh_panel(PanelCache *cache,const View *v,uint32_t *canvas);
 void init_shade(Shade *s);
-void step(Shade *s, uint32_t ms, int count, int id, int x, int y);
+static inline bool in_system_corner(int x,int y) {
+    return x>=SYSTEM_CORNER_X && y<=EDGE;
+}
+void step(Shade *s, uint32_t ms, int count, int id, int x, int y, bool app_in_front);
 void dismiss(Shade *s);
 bool captures(const Shade *s);
 void scaled_row(const View *v, unsigned i, unsigned w, unsigned h, uint32_t *row);

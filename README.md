@@ -1,10 +1,10 @@
-# VitaShade 0.4.1
+# VitaShade 0.4.2
 
-*Updated December 11, 2026*
+*Updated December 12, 2026*
 
 Swipe down from the top of the PS Vita screen to adjust brightness and volume, toggle Wi-Fi and open other quick settings. VitaShade is an experimental kernel plugin for handheld PS Vita systems running taiHEN.
 
-[**Download VitaShade v0.4.1**](https://github.com/ToastedFrog2/VitaShade/releases/download/v0.4.1/VitaShade-v0.4.1.zip) · [Installation](#manual-installation)
+[Installation](#manual-installation)
 
 ![VitaShade demo on LiveArea with clock tuning, FPS stats and larger menus](preview.gif)
 
@@ -12,7 +12,7 @@ The demo shows all five pages with sample readings.
 
 ## Manual installation
 
-1. Extract `VitaShade-v0.4.1.zip` and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
+1. Extract the ZIP and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
 2. Use `ux0:tai/config.txt` if it exists, otherwise `ur0:tai/config.txt`. Back up the file, then open it in VitaShell.
 3. Add each path under its matching heading. Keep existing entries and only add a heading if it’s missing.
 
@@ -24,7 +24,7 @@ The demo shows all five pages with sample readings.
    ur0:tai/VitaShadeAudio.suprx
    ```
 
-4. Save `config.txt`, reboot the Vita, then swipe down from the top of the home screen to open VitaShade.
+4. Save `config.txt`, reboot the Vita, then swipe down from the top center of the home screen to open VitaShade.
 
 ## Optional server plugins
 
@@ -38,6 +38,8 @@ VitaShade controls two separately installed services. Neither server is included
 Follow the installation instructions on each server’s project page. Missing or incompatible helpers can make a tile unavailable. A second tap confirms a server change. Stopping a server can interrupt transfers or disconnect your current session. FTP is unencrypted, so use it only on a trusted network. VitaShade does not change the servers’ startup configuration, credentials or authentication settings.
 
 ## Using the panel
+
+On LiveArea and the lock screen, the rightmost 160 pixels of the top edge are reserved for notifications and unlocking. In games, the full top edge is available.
 
 Start with one finger at the top edge, drag straight down about a fifth of the screen, then lift. A short pull springs back. Swipe the handle up, tap below the panel or tap × to dismiss. The panel closes after 20 seconds without input. A game can continue running underneath.
 
@@ -75,7 +77,7 @@ The radio tiles read the Vita’s [flight_mode and bt_enable settings](https://w
 * **System / Restore all** restores the original speeds for clocks VitaShade still controls. It leaves later changes by a game or another plugin alone. Changes are per session and are never re-applied at startup.
 * **FPS counter** toggles the overlay. Hold the tile or open **CPU profile → FPS stats** for the latest, average, lowest and highest sampled rates. Reset stats starts a new session. The counter tracks primary display submissions over one-second intervals, skipping partial intervals and time spent browsing the panel. Values are approximate and may differ from a game's internal frame rate.
 * **Screenshot** closes the panel and saves the next supported frame after a short delay as `ux0:data/VitaShade-XXXXXXXX.bmp`. Each full-size picture needs about 2 MiB. The capture stays on the Vita.
-* **Touch input** pauses front or rear input for five minutes. The top-edge pull remains available. Choose Both enabled to restore input early.
+* **Touch input** lets you pause the rear touchpad for five minutes. Tap **Lock rear** to start the timer or **Rear enabled** to end it early. The front touchscreen stays enabled.
 
 #### Clock settings
 

@@ -4,15 +4,15 @@
 
 Swipe down from the top of the PS Vita screen to adjust brightness and volume, toggle Wi-Fi and open other quick settings. VitaShade is an experimental kernel plugin for handheld PS Vita systems running taiHEN.
 
-[Installation](#manual-installation)
+[**Download VitaShade v0.4.1**](https://github.com/ToastedFrog2/VitaShade/releases/download/v0.4.1/VitaShade-v0.4.1.zip) · [Installation](#manual-installation)
 
-![VitaShade 0.4 demo on LiveArea with clock tuning, FPS stats and larger menus](preview.gif)
+![VitaShade demo on LiveArea with clock tuning, FPS stats and larger menus](preview.gif)
 
 The demo shows all five pages with sample readings.
 
 ## Manual installation
 
-1. Extract the ZIP and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
+1. Extract `VitaShade-v0.4.1.zip` and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
 2. Use `ux0:tai/config.txt` if it exists, otherwise `ur0:tai/config.txt`. Back up the file, then open it in VitaShell.
 3. Add each path under its matching heading. Keep existing entries and only add a heading if it’s missing.
 

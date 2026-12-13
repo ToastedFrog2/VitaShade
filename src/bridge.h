@@ -6,7 +6,8 @@ int shadeExchange(int minutes,int volume,int cap);
 int shadeFront(int count,int id,int x,int y);
 
 /* A control request always names the desired state, never a blind toggle. */
-enum { START_FTP=1, STOP_FTP, START_SSH, STOP_SSH, OPEN_SETTINGS, RELAUNCH, POLL=64 };
+enum { START_FTP=1, STOP_FTP, START_SSH, STOP_SSH, OPEN_SETTINGS, RELAUNCH,
+       WIFI_ON, WIFI_OFF, BT_ON, BT_OFF, POLL=64 };
 int shadeServices(unsigned ip,int services,int port,int failed);
 int servicesThread(unsigned len,void *arg);
 void stopServices(void);

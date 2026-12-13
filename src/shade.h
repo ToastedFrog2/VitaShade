@@ -10,7 +10,8 @@ enum { NONE, SOUND, DIM, AWAKE, WIFI, FLIGHT, BLUETOOTH, REBOOT, OFF,
        NETWORK, DEVICES, FTP, SSH, PROFILE, FPS, SHOT, TOUCHPAD,
        BATTERY, STORAGE, SLEEP, SETTINGS,
        LIGHT, AUDIO, CLOSE, BACKDROP, STYLE, BACK, FIRST, SECOND, THIRD, FOURTH, SHELL,
-       TUNE, STATS, CLOCK_CPU, CLOCK_GPU, CLOCK_BUS, CLOCK_XBAR, RETURN_PROFILE };
+       TUNE, STATS, CLOCK_CPU, CLOCK_GPU, CLOCK_BUS, CLOCK_XBAR, RETURN_PROFILE,
+       RESET_CLOCK, EDIT, PICK_TILE, RESET_ORDER, CANCEL_ORDER, SAVE_ORDER };
 enum { CPU_CLOCK,GPU_CLOCK,BUS_CLOCK,XBAR_CLOCK,CLOCK_COUNT };
 enum { CLOCK_IDLE, CLOCK_OK, CLOCK_REJECTED, CLOCK_CHANGED, CLOCK_RESTORED };
 enum { SYSTEM_MODE, SAVER_MODE, BALANCED_MODE, FAST_MODE, CUSTOM_MODE };
@@ -22,6 +23,8 @@ typedef struct {
 } Preferences;
 typedef struct {
     Preferences prefs;
+    uint8_t draft[TILES];
+    int picked;
     bool fps_on;
     int detail, wifi, ftp, ssh, port, remaining, rx, tx;
     uint32_t ip;
@@ -39,7 +42,7 @@ typedef struct {
 typedef struct {
     View v;
     int mode, sx, sy, finger, target, old_light, old_volume;
-    int page, power, radio, action;
+    int page, edit_page, power, radio, action;
     unsigned fps_sum;
     bool skip_sample;
     bool save_prefs;

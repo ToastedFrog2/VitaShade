@@ -1,13 +1,18 @@
 #pragma once
 #include <psp2kern/io/devctl.h>
 #define PREFS "ur0:data/VitaShade.prefs"
-static void preferences(View *v,bool write) {
-    int fd=ksceIoOpen(PREFS,write?SCE_O_CREAT|SCE_O_WRONLY|SCE_O_TRUNC:SCE_O_RDONLY,0666);
-    if(fd<0) return;
+static bool preferences(View *v,bool write) {
+    if(write && !valid_prefs(&v->prefs)) return false;
+    int fd=ksceIoOpen(PREFS,write?SCE_O_CREAT|SCE_O_WRONLY:SCE_O_RDONLY,0666);
+    if(fd<0) return false;
     Preferences p;
-    if(write) ksceIoWrite(fd,&v->prefs,sizeof p);
-    else if(ksceIoRead(fd,&p,sizeof p)==sizeof p && valid_prefs(&p)) v->prefs=p;
-    ksceIoClose(fd);
+    bool ok;
+    if(write) ok=ksceIoWrite(fd,&v->prefs,sizeof p)==sizeof p;
+    else {
+        ok=ksceIoRead(fd,&p,sizeof p)==sizeof p && valid_prefs(&p);
+        if(ok) v->prefs=p;
+    }
+    return ksceIoClose(fd)>=0 && ok;
 }
 static atomic_int network_command,network_state,ssh_port,network_error;
 static atomic_uint ip_address;
@@ -17,7 +22,7 @@ int shadeServices(unsigned ip,int services,int port,int failed) {
     int reply=-1;
     SceUID shell=ksceKernelSysrootGetShellPid();
     if(shell>0 && shell==ksceKernelGetProcessId() && (unsigned)services<=10 &&
-       (unsigned)port<=65535 && (unsigned)failed<=RELAUNCH) {
+       (unsigned)port<=65535 && (unsigned)failed<=BT_OFF) {
         atomic_store(&ip_address,ip);
         atomic_store(&network_state,services);
         atomic_store(&ssh_port,port);

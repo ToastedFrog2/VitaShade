@@ -52,6 +52,13 @@ static void check_cache(void) {
     v->volume=18; verify_cache(&cache,v,69);
     v->volume=0; verify_cache(&cache,v,PANEL);
     v->pressed=REBOOT; verify_cache(&cache,v,TILE_H);
+    for(int i=0;i<TILES;i++) v->draft[i]=v->prefs.order[i];
+    v->pressed=NONE; v->picked=-1; v->detail=EDIT;
+    verify_cache(&cache,v,PANEL);
+    v->picked=5; verify_cache(&cache,v,PANEL);
+    v->offset+=100; verify_cache(&cache,v,201-TILE_Y);
+    v->draft[5]=WIFI; v->draft[3]=BLUETOOTH; v->picked=-1;
+    verify_cache(&cache,v,PANEL);
 }
 static int live[]={333,111,166,111}, writes, blocked;
 static int read_clock(int d) { return live[d]; }
@@ -89,6 +96,15 @@ static void performance_checks(void) {
         profile(v,true); s.action=NONE;
         assert(v->clock_status==CLOCK_OK && v->clocks[k]==v->pending_mhz);
     }
+    tap(340,160); tap(115,335); assert(s.action==RESET_CLOCK);
+    blocked=1; reset_selected(v); s.action=NONE; blocked=0;
+    assert(v->clock_status==CLOCK_REJECTED && live[1]==166);
+    tap(115,335); reset_selected(v); s.action=NONE;
+    assert(v->clock_status==CLOCK_RESTORED && v->pending_mhz==111);
+    assert(live[0]==500 && live[1]==111 && live[2]==222 && live[3]==166);
+    int before=writes;
+    tap(570,260); tap(115,335); reset_selected(v); s.action=NONE;
+    assert(writes==before && v->pending_mhz==111);
     live[2]=111; read_clocks(v); assert(v->clock_status==CLOCK_CHANGED);
     tap(810,330); assert(v->detail==PROFILE);
     tap(100,260); assert(s.action==PROFILE);
@@ -161,7 +177,86 @@ static void audio_checks(void) {
     assert(recent_command(cmd,base+COMMAND_US)==0);
     assert(recent_command(audio_command(base,30,false),base+200000)==31);
 }
+static int flight_mode,wlan_flag,bt_flag,wlan_power,bt_power,radio_block,requests;
+static int sceRegMgrGetKeyInt(const char *section,const char *key,int *out) {
+    (void)section;
+    *out=key[0]=='f'?flight_mode:key[0]=='w'?wlan_flag:bt_flag;
+    return 0;
+}
+static int sceRegMgrSetKeyInt(const char *section,const char *key,int value) {
+    (void)section;
+    if(key[0]=='w') wlan_flag=value;
+    else bt_flag=value;
+    return 0;
+}
+int sceWlanSetConfiguration(int enabled) {
+    requests++;
+    if(radio_block) return -1;
+    wlan_power=enabled;
+    return 0;
+}
+int sceBtSetConfiguration(int enabled) {
+    requests++;
+    if(radio_block) return -1;
+    bt_power=enabled;
+    return 0;
+}
+#include "radios.h"
+static void radio_checks(void) {
+    assert(set_radio(WIFI_ON)==0 && wlan_flag && wlan_power && !bt_flag && !bt_power);
+    assert(set_radio(WIFI_ON)==0 && requests==1);
+    assert(set_radio(BT_ON)==0 && bt_flag && bt_power && wlan_power);
+    flight_mode=1;
+    assert(set_radio(WIFI_OFF)<0 && set_radio(BT_OFF)<0 && requests==2);
+    flight_mode=0; radio_block=1;
+    assert(set_radio(WIFI_OFF)<0 && wlan_flag && wlan_power);
+    assert(set_radio(BT_OFF)<0 && bt_flag && bt_power);
+    radio_block=0;
+    assert(set_radio(BT_OFF)==0 && !bt_flag && !bt_power && wlan_power);
+    assert(set_radio(WIFI_OFF)==0 && !wlan_flag && !wlan_power);
+    assert(set_radio(RELAUNCH)<0 && requests==6);
+}
+static void order_checks(void) {
+    init_shade(&s);
+    pull(450,240);
+    s.v.prefs.accent=2;
+    s.v.wifi=1; s.v.bluetooth=s.v.flight=0;
+    tap(350,35); assert(s.v.detail==EDIT);
+    tap(820,120); assert(s.v.picked==3 && !s.radio);
+    go_page(1); tap(340,120);
+    assert(s.v.draft[3]==BLUETOOTH && s.v.draft[5]==WIFI && !s.radio);
+    tap(820,120); touch(1,820,120); ms+=1000; up();
+    assert(!s.power && !s.v.confirm && s.v.picked==-1);
+    tap(580,310);
+    assert(!s.v.detail && !s.page && !s.save_prefs && s.v.prefs.order[3]==WIFI);
+    tap(350,35); tap(820,120); go_page(1); tap(340,120); tap(810,310);
+    assert(s.save_prefs && valid_prefs(&s.v.prefs) && !s.page);
+    s.save_prefs=false;
+    tap(820,120); assert(s.radio==BLUETOOTH); s.radio=NONE;
+    go_page(1); tap(340,120); assert(s.radio==WIFI); s.radio=NONE;
+    tap(350,35); tap(820,120); go_page(4); tap(820,120);
+    assert(!s.action && !s.power && !s.v.confirm);
+    tap(125,310); tap(110,30);
+    assert(!s.save_prefs && s.v.prefs.order[3]==BLUETOOTH && s.page==1);
+    tap(350,35); tap(125,310); ms+=21000; settle();
+    assert(!s.save_prefs && s.v.prefs.order[3]==BLUETOOTH && s.mode==IDLE);
+    pull(450,240); tap(350,35); tap(125,310); tap(810,310);
+    assert(s.save_prefs && s.v.prefs.accent==2);
+    for(int i=0;i<TILES;i++) assert(s.v.prefs.order[i]==i+1);
+    /* Move Reboot onto page one. Editing it cannot request power, and
+     * the saved slot still requires the full two-step confirmation. */
+    tap(350,35); tap(120,120); go_page(1); tap(570,120);
+    assert(!s.v.confirm && !s.power);
+    tap(810,310); assert(s.v.prefs.order[0]==REBOOT && !s.page);
+    tap(120,120); assert(s.v.confirm==REBOOT && !s.power);
+    touch(1,120,120); ms+=HOLD_MS; touch(1,120,120);
+    assert(s.v.progress==100 && !s.power);
+    settle(); assert(s.power==REBOOT && s.mode==IDLE);
+    s=(Shade){0}; ms=0;
+}
 static void check(void) {
+    radio_checks();
+    order_checks();
     audio_checks();
     performance_checks();
     check_cache();
@@ -299,7 +394,7 @@ static void check(void) {
     saved.order[0]=DEVICES; saved.order[9]=SOUND;
     assert(valid_prefs(&saved));
     saved.order[1]=SOUND; assert(!valid_prefs(&saved));
-    tap(310,30); assert(s.v.detail==STYLE);
+    tap(260,30); assert(s.v.detail==STYLE);
     tap(115,265); tap(311,265); tap(521,265);
     assert(s.v.prefs.accent==1 && s.v.prefs.shape==1 && s.v.prefs.opacity==1);
     tap(100,30);
@@ -371,7 +466,7 @@ static void check(void) {
         assert(s.v.light>0 && s.v.light<=100);
         assert(s.v.volume>=-1 && s.v.volume<=30);
     }
-    puts("PASS: audio dropout, reconnect, stale command expiry, 12h clock, clock limits, restore, overrides, FPS stats, pixel cache, CPU Back, five pages, system corner, game swipes, rear lock, service confirmation, themes, power confirmation, radio requests, timers, gestures, all tile offsets, 5 resolutions, 150,000 random samples");
+    puts("PASS: tile swaps, cancellation, clock resets, audio dropout, reconnect, stale command expiry, 12h clock, clock limits, restore, overrides, FPS stats, pixel cache, CPU Back, five pages, system corner, game swipes, rear lock, service confirmation, themes, power confirmation, radio requests, timers, gestures, all tile offsets, 5 resolutions, 150,000 random samples");
 }
 /* Drive the real gesture recognizer with sample settings for the README. */
 static void show(int duration,int tag) {

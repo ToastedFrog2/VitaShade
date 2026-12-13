@@ -1,10 +1,10 @@
-# VitaShade 0.4.2
+# VitaShade 0.4.3
 
-*Updated December 12, 2026*
+*Updated December 13, 2026*
 
 Swipe down from the top of the PS Vita screen to adjust brightness and volume, toggle Wi-Fi and open other quick settings. VitaShade is an experimental kernel plugin for handheld PS Vita systems running taiHEN.
 
-[**Download VitaShade v0.4.2**](https://github.com/ToastedFrog2/VitaShade/releases/download/v0.4.2/VitaShade-v0.4.2.zip) · [Installation](#manual-installation)
+[Installation](#manual-installation)
 
 ![VitaShade demo on LiveArea with clock tuning, FPS stats and larger menus](preview.gif)
 
@@ -12,7 +12,7 @@ The demo shows all five pages with sample readings.
 
 ## Manual installation
 
-1. Extract `VitaShade-v0.4.2.zip` and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
+1. Extract the VitaShade ZIP and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
 2. Use `ux0:tai/config.txt` if it exists, otherwise `ur0:tai/config.txt`. Back up the file, then open it in VitaShell.
 3. Add each path under its matching heading. Keep existing entries and only add a heading if it’s missing.
 
@@ -46,6 +46,7 @@ Start with one finger at the top edge, drag straight down about a fifth of the s
 Swipe left or right across the tile row to browse 20 controls. The five dots track the current page. Brightness and volume stay in view. Each new pull starts on page one. Holding PS still opens the system Quick Menu.
 
 * The renderer reuses a temporary 1.35 MiB panel buffer when available and releases it on close. Repeated frames reuse unchanged rows. The opaque theme avoids reading the underlying screen. Touch monitoring, network counters and any enabled FPS display still use some processing time.
+* **Edit** lets you swap tiles. Tap a tile, swipe to another page if needed, then tap its replacement. Tap **Save** to keep the layout or **Cancel** to discard it. **Reset order** restores the five pages listed below when you tap **Save**. It keeps your style settings.
 * **Style** cycles five accent colors, three corner shapes and three opacity levels. Reset style preserves your layout. Preferences live in `ur0:data/VitaShade.prefs`. Removing the file and rebooting restores defaults.
 * Submenus use 24 px text and 29 px headings. The header shows local 12-hour time with AM or PM, battery percentage, the system runtime estimate when available, and approximate network throughput in decimal KB/s. This counts successful socket data transfers through supported hooks, including local traffic. It does not inspect packet contents. The clock reads local time directly from the Vita.
 
@@ -62,7 +63,7 @@ Swipe left or right across the tile row to browse 20 controls. The five dots tra
 * **Bluetooth** toggles the Bluetooth setting. Turn off Airplane mode first. Hold Bluetooth for paired devices.
 * **Reboot** and **Power off** each need a tap, then a separate hold on the same tile within four seconds. When the progress bar fills and the label changes to Release, lift your finger. Sliding away cancels the action. Save any game progress first.
 
-The radio tiles read the Vita’s [flight_mode and bt_enable settings](https://www.psdevwiki.com/vita/Talk%3ARegistry). They re-read the values after a write and show Try again if the update fails. The labels reflect the system settings.
+Wi-Fi and Bluetooth use the matching `VitaShadeAudio.suprx` helper included in the ZIP. Install both files together, including when updating. **On** means the feature is enabled. To check a connection, open **Network** for your IP address or **BT devices** for paired devices. If a request fails, the tile shows **Try again**.
 
 ### Page three · Connectivity
 
@@ -74,7 +75,7 @@ The radio tiles read the Vita’s [flight_mode and bt_enable settings](https://w
 
 * **CPU profile** shows the reported CPU, GPU, bus and crossbar speeds. Saver, Balanced and Performance request 222, 333 and 444 MHz respectively for the CPU only. These three presets take effect when tapped.
 * **Tune clocks** opens the CPU picker. Tap any clock card to select a different component. Lower and Higher preview the next speed. Tap Apply to request it or Back to discard the preview. Current readings appear above the controls. VitaShade checks the result and reports rejected or overridden requests.
-* **System / Restore all** restores the original speeds for clocks VitaShade still controls. It leaves later changes by a game or another plugin alone. Changes are per session and are never re-applied at startup.
+* **Reset to default** in **CPU profile** restores all four clocks. To reset just one, tap its CPU, GPU, Bus or XBAR card and then **Reset to default**. VitaShade restores the speed each clock had before you changed it this session. It leaves later changes by a game or another plugin alone. Changes are per session and are never re-applied at startup.
 * **FPS counter** toggles the overlay. Hold the tile or open **CPU profile → FPS stats** for the latest, average, lowest and highest sampled rates. Reset stats starts a new session. The counter tracks primary display submissions over one-second intervals, skipping partial intervals and time spent browsing the panel. Values are approximate and may differ from a game's internal frame rate.
 * **Screenshot** closes the panel and saves the next supported frame after a short delay as `ux0:data/VitaShade-XXXXXXXX.bmp`. Each full-size picture needs about 2 MiB. The capture stays on the Vita.
 * **Touch input** lets you pause the rear touchpad for five minutes. Tap **Lock rear** to start the timer or **Rear enabled** to end it early. The front touchscreen stays enabled.

@@ -102,11 +102,14 @@ static void address(Row r,const View *v,int x,int y,int port) {
 }
 static void header(Row r,const View *v) {
     uint32_t a=palette[v->prefs.accent];
-    if(v->detail) text(r,39,22,"<  Back to tiles",a);
+    if(v->detail==EDIT) text(r,39,22,"<  Cancel",a);
+    else if(v->detail) text(r,39,22,"<  Back to tiles",a);
     else {
         mask(r,36,20,title,WHITE);
-        pill(r,248,17,114,44,22,v->pressed==STYLE?RGB(0x43536a):CARD);
-        label(r,285,27,"Style",a);
+        pill(r,218,14,87,49,24,v->pressed==STYLE?RGB(0x43536a):CARD);
+        pill(r,310,14,87,49,24,v->pressed==EDIT?RGB(0x43536a):CARD);
+        center(r,261,22,"Style",a);
+        center(r,353,22,"Edit",a);
     }
     if(v->rx>=0 || v->tx>=0) {
         number(r,label(r,408,13,"Down  ",SOFT),13,v->rx," KB/s",WHITE);
@@ -139,7 +142,8 @@ static const char *const profiles[]={"System","Saver","Balanced","Performance","
 static const char *state(int n) { return n<0?"Unavailable":n?"On":"Off"; }
 static void tile(Row r,const View *v,int at,int x,int y,int h) {
     if(x+TILE_W<=0 || x>=WIDTH || r.y<y || r.y>=y+h) return;
-    int id=v->prefs.order[at],on=0;
+    bool editing=v->detail==EDIT;
+    int id=editing?v->draft[at]:v->prefs.order[at],on=0;
     const char *sub="";
     static const char *const timer[]={"Off","5 min","15 min","30 min","1 hour","2 hours"};
     switch(id) {
@@ -169,11 +173,15 @@ static void tile(Row r,const View *v,int at,int x,int y,int h) {
     case SETTINGS: sub="Hold for shell"; break;
     }
     bool power=id==REBOOT || id==OFF, armed=v->confirm==id;
-    if(armed) { sub=power?(v->progress==100?"Release":"Hold to confirm"):"Tap again"; on=1; }
+    if(editing) {
+        on=v->picked==at;
+        sub=on?"Selected":v->picked<0?"Select":"Swap here";
+        armed=false;
+    } else if(armed) { sub=power?(v->progress==100?"Release":"Hold to confirm"):"Tap again"; on=1; }
     else if(v->radio_error==id) sub="Try again";
     uint32_t accent=palette[v->prefs.accent];
     uint32_t bg=armed?RGB(0xffb899):on?accent:CARD;
-    if(id==v->pressed && !armed) bg=on?RGB(0xe3edff):RGB(0x43536a);
+    if(!editing && id==v->pressed && !armed) bg=on?RGB(0xe3edff):RGB(0x43536a);
     int rad=v->prefs.shape==1?7:v->prefs.shape==2?h/2:23;
     pill(r,x,y,TILE_W,h,rad,bg);
     uint32_t fg=on?INK:WHITE;
@@ -243,7 +251,7 @@ static void detail(Row r,const View *v) {
         [DEVICES]=h_devices,[SSH]=h_ssh,[FTP]=h_ftp,[STORAGE]=h_storage
     };
     if((unsigned)id<=STATS && titles[id]) mask(r,36,77,titles[id],a);
-    if(v->radio_error==id) text(r,310,80,"Request failed",RGB(0xffb899));
+    if(v->radio_error==id || (id==NETWORK && v->radio_error==WIFI)) text(r,310,80,"Request failed",RGB(0xffb899));
     switch(id) {
     case SETTINGS:
         text(r,38,122,"Save your progress before requesting a LiveArea restart.",WHITE);
@@ -282,7 +290,7 @@ static void detail(Row r,const View *v) {
         if(v->clock_status==CLOCK_REJECTED) { status="Request rejected or overridden"; color=RGB(0xffb899); }
         else if(v->clock_status==CLOCK_CHANGED) { status="Another app changed the clock"; color=RGB(0xffb899); }
         else if(v->clock_status==CLOCK_OK) { status="Applied"; color=a; }
-        else if(v->clock_status==CLOCK_RESTORED) { status="System clocks restored"; color=a; }
+        else if(v->clock_status==CLOCK_RESTORED) { status=tuning?"Clock reset":"All clocks reset"; color=a; }
         text(r,311,79,status,color);
         clock_cards(r,v);
         button(r,v,3,PROFILE_BACK_Y,PROFILE_BACK_H,tuning?RETURN_PROFILE:BACK,"<  Back",true);
@@ -292,12 +300,13 @@ static void detail(Row r,const View *v) {
             if(v->pending_mhz>0) selected=3;
             reading(r,313,247,v->pending_mhz," MHz",a);
             bool boost=v->domain==CPU_CLOCK && v->pending_mhz==500;
-            text(r,38,318,boost?"500 MHz may increase heat and battery drain.":
-                 v->domain==CPU_CLOCK && !v->allow_500?"500 MHz requires LOLIcon.":"Tap Apply to change the selected clock.",
+            button(r,v,0,310,50,RESET_CLOCK,"Reset to default",false);
+            text(r,269,318,boost?"500 MHz may increase heat.":
+                 v->domain==CPU_CLOCK && !v->allow_500?"500 MHz requires LOLIcon.":"Apply changes this clock only.",
                  boost?RGB(0xffb899):SOFT);
         } else {
-            static const char *const preset[]={"System","Saver","Balanced","Performance"};
-            static const char *const freq[]={"Restore all","222 MHz","333 MHz","444 MHz"};
+            static const char *const preset[]={"Reset to default","Saver","Balanced","Performance"};
+            static const char *const freq[]={"All clocks","222 MHz","333 MHz","444 MHz"};
             for(int i=0;i<4;i++) {
                 int x=36+225*i;
                 bool active=i==v->profile;
@@ -354,7 +363,7 @@ void render_row(const View *v,int y,uint32_t *pixels) {
     Row r={pixels,y};
     bar(r,0,WIDTH,BASE);
     if(y<TILE_Y) header(r,v);
-    else if(v->detail) detail(r,v);
+    else if(v->detail && v->detail!=EDIT) detail(r,v);
     else if(y<TILE_Y+TILE_H) {
         int first=4*(v->offset/WIDTH);
         for(int i=first;i<first+8 && i<TILES;i++)
@@ -362,6 +371,16 @@ void render_row(const View *v,int y,uint32_t *pixels) {
     } else if(y<201) {
         for(int i=0;i<PAGES;i++) pill(r,428+24*i,180,8,8,4,CARD);
         pill(r,424+24*v->offset/WIDTH,180,16,8,4,palette[v->prefs.accent]);
+    } else if(v->detail==EDIT) {
+        if(v->radio_error==EDIT) text(r,38,220,"Could not save the layout. Tap Save to retry.",RGB(0xffb899));
+        else if(v->picked<0) text(r,38,220,"Tap a tile, then tap another to swap. Swipe to change pages.",WHITE);
+        else {
+            mask(r,38,223,names[v->draft[v->picked]],palette[v->prefs.accent]);
+            text(r,217,220,"Tap another tile to swap, or tap the selection to clear.",WHITE);
+        }
+        button(r,v,0,285,65,RESET_ORDER,"Reset order",false);
+        button(r,v,2,285,65,CANCEL_ORDER,"Cancel",false);
+        button(r,v,3,285,65,SAVE_ORDER,"Save",true);
     } else if(y<325) slider(r,v,y>255);
     else pill(r,432,340,96,7,3,SOFT);
 }
@@ -384,7 +403,7 @@ int refresh_panel(PanelCache *cache,const View *v,uint32_t *canvas) {
     if(cache->valid) {
         old->fps=v->fps;
         old->reveal=v->reveal;
-        if(!v->detail && !old->detail) {
+        if((!v->detail || v->detail==EDIT) && old->detail==v->detail) {
             if(old->offset!=v->offset) {
                 old->offset=v->offset;
                 lo=TILE_Y; hi=201;

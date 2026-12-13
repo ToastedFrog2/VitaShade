@@ -34,7 +34,16 @@ static int hit(const Shade *s,int x,int y) {
     if(y<76) {
         if(x>=846) return CLOSE;
         if(v->detail) return x<240?BACK:NONE;
-        if(x>=246 && x<366) return STYLE;
+        if(x>=218 && x<305) return STYLE;
+        if(x>=310 && x<397) return EDIT;
+    }
+    if(v->detail==EDIT) {
+        if(slot(s,x,y)>=0) return PICK_TILE;
+        if(y>=285 && y<350 && x>=TILE_X && x<924 && (x-TILE_X)%TILE_STEP<TILE_W) {
+            static const int controls[]={RESET_ORDER,NONE,CANCEL_ORDER,SAVE_ORDER};
+            return controls[(x-TILE_X)/TILE_STEP];
+        }
+        return NONE;
     }
     if(v->detail) {
         if((v->detail==PROFILE || v->detail==TUNE) && x>=TILE_X && x<924 && (x-TILE_X)%TILE_STEP<TILE_W) {
@@ -42,6 +51,7 @@ static int hit(const Shade *s,int x,int y) {
             if(y>=119 && y<205) return CLOCK_CPU+k;
             if(y>=PROFILE_BACK_Y && y<PROFILE_BACK_Y+PROFILE_BACK_H) {
                 if(k==3) return v->detail==PROFILE?BACK:RETURN_PROFILE;
+                if(v->detail==TUNE && k==0) return RESET_CLOCK;
                 if(v->detail==PROFILE && k<2) return k==0?TUNE:STATS;
             }
         }
@@ -185,7 +195,7 @@ static void choice(Shade *s,uint32_t now) {
         }
         break;
     case NETWORK:
-        if(i==0 && v->wifi>=0 && !v->flight) s->radio=WIFI;
+        if(i==0 && v->wifi>=0 && v->flight==0) s->radio=WIFI;
         break;
     }
     if(i==3 && v->detail!=PROFILE && v->detail!=STYLE) v->detail=NONE;
@@ -220,7 +230,40 @@ static void tap(Shade *s,uint32_t now) {
         v->timer=now-s->down>=650?TIMER_OFF:(v->timer+1)%TIMER_COUNT;
         s->started=now;
         break;
-    case BACK: v->detail=NONE; break;
+    case EDIT:
+        s->edit_page=s->page;
+        v->picked=-1;
+        for(int i=0;i<TILES;i++) v->draft[i]=v->prefs.order[i];
+        v->detail=EDIT;
+        break;
+    case PICK_TILE: {
+        int at=slot(s,s->sx,s->sy);
+        if(at<0) break;
+        if(v->picked<0) v->picked=at;
+        else {
+            uint8_t id=v->draft[at];
+            v->draft[at]=v->draft[v->picked];
+            v->draft[v->picked]=id;
+            v->picked=-1;
+        }
+        break;
+    }
+    case RESET_ORDER:
+        for(int i=0;i<TILES;i++) v->draft[i]=i+1;
+        v->picked=-1;
+        break;
+    case SAVE_ORDER: case CANCEL_ORDER: case BACK:
+        if(v->detail==EDIT) {
+            if(s->target==SAVE_ORDER) {
+                for(int i=0;i<TILES;i++) v->prefs.order[i]=v->draft[i];
+                s->save_prefs=true;
+            }
+            s->page=s->edit_page;
+            v->offset=s->page*WIDTH;
+        }
+        v->detail=NONE;
+        break;
+    case RESET_CLOCK: s->action=RESET_CLOCK; break;
     case RETURN_PROFILE: v->detail=PROFILE; v->clock_status=CLOCK_IDLE; break;
     case STATS: v->stats_from_profile=true; v->detail=STATS; break;
     case TUNE: tune(v,CPU_CLOCK); break;
@@ -337,7 +380,7 @@ void step(Shade *s,uint32_t ms,int count,int id,int x,int y,bool app_in_front) {
     if(s->mode==DRAG) v->reveal=limit(dy,0,PANEL);
     if(s->mode==PRESS) {
         if(s->target==LIGHT || s->target==AUDIO) slide(s,x);
-        else if(!v->detail && s->sy>=TILE_Y-6 && s->sy<=TILE_Y+TILE_H+20 && dx>=14 && dx>mag(dy)) {
+        else if((!v->detail || v->detail==EDIT) && s->sy>=TILE_Y-6 && s->sy<=TILE_Y+TILE_H+20 && dx>=14 && dx>mag(dy)) {
             commit(s); s->mode=PAN; v->confirm=NONE;
         } else if(dy < -14 && -dy>dx) {
             commit(s); s->mode=LIFT; v->confirm=NONE;

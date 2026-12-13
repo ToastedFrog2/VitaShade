@@ -7,6 +7,8 @@ add_compile_options(-std=gnu11 -Os -Wall -Wextra -Werror -Wno-unused-parameter
 add_link_options(-nostdlib -Wl,-q -Wl,-e,module_start)
 add_executable(shade src/kernel.c src/render.c src/shade.c)
 target_compile_definitions(shade PRIVATE __VITA_KERNEL__)
+# Leave a spare page after the 128 KiB text boundary for vita-elf-create's module data.
+target_link_options(shade PRIVATE -Wl,-Tdata=0x81021000)
 target_link_libraries(shade gcc taihenForKernel_stub SceThreadmgrForDriver_stub
   SceSysmemForDriver_stub SceSysmemForKernel_stub SceSysrootForDriver_stub
   SceTouchForDriver_stub SceDisplayForDriver_stub SceAppMgrForDriver_stub
@@ -17,5 +19,5 @@ vita_create_stubs(bridge shade kernel.yml KERNEL)
 add_executable(audio src/audio.c src/services.c)
 add_dependencies(audio bridge)
 target_link_libraries(audio "${CMAKE_CURRENT_BINARY_DIR}/libVitaShade_stub.a"
-  SceLibKernel_stub taihen_stub SceAppMgr_stub SceKernelModulemgr_stub_weak SceNetCtl_stub_weak SceKernelThreadMgr_stub SceRtc_stub SceTouch_stub SceAVConfig_stub SceIofilemgr_stub gcc)
+  SceLibKernel_stub taihen_stub SceWlanBt_stub_weak SceBt_stub_weak SceRegistryMgr_stub SceAppMgr_stub SceKernelModulemgr_stub_weak SceNetCtl_stub_weak SceKernelThreadMgr_stub SceRtc_stub SceTouch_stub SceAVConfig_stub SceIofilemgr_stub gcc)
 vita_create_self(VitaShadeAudio.suprx audio UNSAFE CONFIG audio.yml)

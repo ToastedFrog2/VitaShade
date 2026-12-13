@@ -3,6 +3,7 @@
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/net/netctl.h>
+#include <psp2/registrymgr.h>
 #include <psp2/io/fcntl.h>
 #include <taihen.h>
 #include <stdatomic.h>
@@ -58,7 +59,10 @@ static int ftp(int cmd) {
     if(sceKernelStopUnloadModule(uid,0,NULL,0,NULL,&result)<0 || result<0) return -1;
     return 0;
 }
+#include "radios.h"
 static unsigned ip_address(void) {
+    int state;
+    if(sceNetCtlInetGetState(&state)<0 || state!=SCE_NETCTL_STATE_CONNECTED) return 0;
     SceNetCtlInfo info;
     if(sceNetCtlInetGetInfo(SCE_NETCTL_INFO_GET_IP_ADDRESS,&info)<0) return 0;
     unsigned shift=0,n=0,ip=0;
@@ -90,6 +94,7 @@ int servicesThread(unsigned len,void *arg) {
                 listener.request=NULL;
             attempted=1;
         }
+        if(cmd>=WIFI_ON && cmd<=BT_OFF && set_radio(cmd)<0) error=cmd;
         if(cmd==RELAUNCH && sceAppMgrLaunchAppByName(0,"main",NULL)<0) error=cmd;
         if(cmd==OPEN_SETTINGS && sceAppMgrLaunchAppByUri(0xFFFFF,"settings_dlg:")<0) error=cmd;
         if((cmd==START_FTP || cmd==STOP_FTP) && ftp(cmd)<0) error=cmd;

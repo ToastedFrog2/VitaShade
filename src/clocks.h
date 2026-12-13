@@ -46,19 +46,29 @@ static bool change_clock(View *v,int domain,int mhz) {
     else session.applied[domain]=mhz;
     return true;
 }
+static bool restore_clock(int i) {
+    if((unsigned)i>=CLOCK_COUNT) return false;
+    if(!session.original[i]) return true;
+    int current=read_clock(i);
+    if(current<=0) return false;
+    if(current==session.applied[i] &&
+       (write_clock(i,session.original[i])<0 || read_clock(i)!=session.original[i])) return false;
+    session.original[i]=session.applied[i]=0;
+    return true;
+}
 static bool restore_clocks(void) {
     bool ok=true;
-    for(int i=0;i<CLOCK_COUNT;i++) {
-        if(!session.original[i]) continue;
-        int current=read_clock(i);
-        if(current<=0) { ok=false; continue; }
-        if(current==session.applied[i] &&
-           (write_clock(i,session.original[i])<0 || read_clock(i)!=session.original[i])) {
-            ok=false; continue;
-        }
-        session.original[i]=session.applied[i]=0;
-    }
+    for(int i=0;i<CLOCK_COUNT;i++)
+        if(!restore_clock(i)) ok=false;
     return ok;
+}
+static void reset_selected(View *v) {
+    int i=v->domain;
+    if((unsigned)i>=CLOCK_COUNT) return;
+    bool ok=restore_clock(i);
+    read_clocks(v);
+    v->pending_mhz=clock_step(i,v->clocks[i],0,v->allow_500);
+    v->clock_status=ok?CLOCK_RESTORED:CLOCK_REJECTED;
 }
 static void profile(View *v,bool manual) {
     static const int cpu[]={0,222,333,444};

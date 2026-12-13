@@ -276,6 +276,7 @@ static void read_radios(View *v) {
     v->flight=read_switch("/CONFIG/SYSTEM","flight_mode");
     v->bluetooth=read_switch("/CONFIG/BT","bt_enable");
 }
+static unsigned radio_sent;
 static void toggle_radio(Shade *s,unsigned now) {
     View *v=&s->v;
     int tile=s->radio;
@@ -286,8 +287,20 @@ static void toggle_radio(Shade *s,unsigned now) {
     int before=*current;
     read_radios(v);
     if(before<0 || before!=*current || (!flight && v->flight!=0)) return;
-    int rc=ksceRegMgrSetKeyInt(flight?"/CONFIG/SYSTEM":wifi?"/CONFIG/NET":"/CONFIG/BT",
-                              flight?"flight_mode":wifi?"wifi_flag":"bt_enable",1-before);
+    if(!flight) {
+        /* Send the desired state, so delayed input cannot invert a later change. */
+        int cmd=wifi?(before?WIFI_OFF:WIFI_ON):(before?BT_OFF:BT_ON);
+        int empty=0;
+        if(!atomic_compare_exchange_strong(&network_command,&empty,cmd)) {
+            v->radio_error=tile;
+            s->failed=now;
+        } else {
+            radio_sent=now;
+            v->radio_error=NONE;
+        }
+        return;
+    }
+    int rc=ksceRegMgrSetKeyInt("/CONFIG/SYSTEM","flight_mode",1-before);
     read_radios(v);
     if(rc<0 || *current!=1-before) {
         v->radio_error=tile;
@@ -335,6 +348,7 @@ static int worker(SceSize len,void *arg) {
     Shade *s=&ui;
     init_shade(s);
     preferences(&s->v,false);
+    Preferences saved=s->v.prefs;
     bool bench=ksceIoRemove(BENCH)>=0;
     unsigned idle_start=0,idle_frames=0;
     int last_level=-1;
@@ -355,7 +369,7 @@ static int worker(SceSize len,void *arg) {
     int demo=0;
     unsigned gestures=0,opened=0,closed=0;
     bool was_open=false,previewing=false;
-    report("VitaShade 0.4.2: display, touch, shell PID",hooks[FRAME],hooks[PEEK],ksceKernelSysrootGetShellPid());
+    report("VitaShade 0.4.3: display, touch, shell PID",hooks[FRAME],hooks[PEEK],ksceKernelSysrootGetShellPid());
     unsigned radio_check=0,changes=0;
     bool page_logged=false,ps_down=false,corner_logged=false;
     while(atomic_load(&running)) {
@@ -552,7 +566,16 @@ static int worker(SceSize len,void *arg) {
                 check_audio=false;
             }
         }
-        if(s->save_prefs) { preferences(v,true); s->save_prefs=false; }
+        if(s->save_prefs) {
+            if(preferences(v,true)) saved=v->prefs;
+            else {
+                v->prefs=saved;
+                if(v->detail!=STYLE) v->detail=EDIT;
+                v->radio_error=v->detail;
+                s->failed=now;
+            }
+            s->save_prefs=false;
+        }
         if(v->reveal) s->skip_sample=true;
         if(now-sample>=1000) {
             unsigned span=now-sample;
@@ -580,7 +603,8 @@ static int worker(SceSize len,void *arg) {
         }
         int failed=atomic_exchange(&network_error,0);
         if(failed) {
-            v->radio_error=failed<=STOP_FTP?FTP:failed<=STOP_SSH?SSH:SETTINGS;
+            v->radio_error=failed<=STOP_FTP?FTP:failed<=STOP_SSH?SSH:failed<=RELAUNCH?SETTINGS:
+                           failed<=WIFI_OFF?WIFI:BLUETOOTH;
             s->failed=now;
         }
         if(s->action==SHOT && !v->reveal && s->mode==IDLE) {
@@ -596,6 +620,7 @@ static int worker(SceSize len,void *arg) {
         } else if(s->action && s->action!=SHOT && s->action!=SETTINGS && s->action!=SHELL) {
             s->failed=now;
             if(s->action==PROFILE || s->action==TUNE) profile(v,s->action==TUNE);
+            if(s->action==RESET_CLOCK) reset_selected(v);
             if(s->action==DEVICES) devices(v,true);
             if(s->action==SSH && v->ssh>=0) atomic_store(&network_command,v->ssh?STOP_SSH:START_SSH);
             if(s->action==FTP && v->ftp>=0) atomic_store(&network_command,v->ftp?STOP_FTP:START_FTP);
@@ -621,7 +646,16 @@ static int worker(SceSize len,void *arg) {
             if(changes++<4) report("airplane, bluetooth, error",s->v.flight,s->v.bluetooth,s->v.radio_error);
             radio_check=now;
         }
-        if(s->v.reveal && now-radio_check>=750) {
+        if(radio_sent && now-radio_sent>=1200) {
+            radio_sent=0;
+            int pending=atomic_load(&network_command);
+            if(pending>=WIFI_ON && pending<=BT_OFF &&
+               atomic_compare_exchange_strong(&network_command,&pending,0)) {
+                v->radio_error=pending<=WIFI_OFF?WIFI:BLUETOOTH;
+                s->failed=now;
+            }
+        }
+        if(s->v.reveal && now-radio_check>=750 && atomic_load(&network_command)<WIFI_ON) {
             read_radios(&s->v);
             radio_check=now;
         }

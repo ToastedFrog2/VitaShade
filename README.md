@@ -2,9 +2,9 @@
 
 *Updated December 13, 2026*
 
-Swipe down from the top of the PS Vita screen to adjust brightness and volume, toggle Wi-Fi and open other quick settings. VitaShade is an experimental kernel plugin for handheld PS Vita systems running taiHEN.
+Swipe down from the top of the PS Vita screen to adjust brightness and volume, toggle Wi-Fi and open other quick settings. VitaShade is a kernel plugin for handheld PS Vita systems running taiHEN. It’s still in active development.
 
-[Installation](#manual-installation)
+[**Download VitaShade v0.4.3**](https://github.com/ToastedFrog2/VitaShade/releases/download/v0.4.3/VitaShade-v0.4.3.zip) · [Installation](#manual-installation)
 
 ![VitaShade demo on LiveArea with clock tuning, FPS stats and larger menus](preview.gif)
 
@@ -12,7 +12,9 @@ The demo shows all five pages with sample readings.
 
 ## Manual installation
 
-1. Extract the VitaShade ZIP and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
+**Already installed?** Replace both plugin files in `ur0:tai/` and reboot. Keep your existing `config.txt` entries.
+
+1. Extract `VitaShade-v0.4.3.zip` and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
 2. Use `ux0:tai/config.txt` if it exists, otherwise `ur0:tai/config.txt`. Back up the file, then open it in VitaShell.
 3. Add each path under its matching heading. Keep existing entries and only add a heading if it’s missing.
 
@@ -53,9 +55,9 @@ Swipe left or right across the tile row to browse 20 controls. The five dots tra
 ### Page one
 
 * **Sound** mutes and restores the previous volume. The slider uses the Vita's 0–30 scale and honors AVLS. If the audio helper stops responding, the slider keeps its last reading. When Sound shows Offline, volume adjustments resume automatically once the helper reconnects.
-* **Dim** lowers brightness to at most 8%. Tap again to restore your previous level. Dragging the brightness slider sets a new level.
+* **Dim** lowers brightness to at most 8%. Tap again to restore your previous level. Dragging the brightness slider sets a new level. Hold Dim for Style.
 * **Keep awake** cycles through 5 min, 15 min, 30 min, 1 hour, 2 hours and Off. Each tap starts the new duration. Hold for about a second and release to switch it off early. The timer continues when the panel closes.
-* **Wi-Fi** changes the system Wi-Fi setting. Turning it off disconnects network sessions. Hold for network details. Hold Dim for Style.
+* **Wi-Fi** changes the system Wi-Fi setting. Turning it off disconnects network sessions. Hold the tile for network details. If Wi-Fi doesn’t reconnect automatically after you turn it back on, select your network in **Settings → Network → Wi-Fi Settings**.
 
 ### Page two
 

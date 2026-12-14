@@ -77,6 +77,8 @@ static unsigned ip_address(void) {
     }
     return 0;
 }
+#include "wifi_service.h"
+#include "music_service.h"
 int servicesThread(unsigned len,void *arg) {
     int f=-1,s=-1,port=0,error=0,refresh=0,attempted=0;
     unsigned ip=0;
@@ -86,6 +88,10 @@ int servicesThread(unsigned len,void *arg) {
         error=0;
         if(reply<0 || reply==0) { refresh=0; sceKernelDelayThread(180000); continue; }
         int cmd=reply&63;
+        if(cmd>=READ_PLAYER && cmd<=PREVIOUS_TRACK) {
+            music_command((unsigned)reply>>12,cmd);
+            cmd=0;
+        } else if(reply>>12) { wifi_command((unsigned)reply); refresh=0; }
         if(!attempted) {
             Listener *ptr=&listener;
             int rc=0;
@@ -96,7 +102,11 @@ int servicesThread(unsigned len,void *arg) {
         }
         if(cmd>=WIFI_ON && cmd<=BT_OFF && set_radio(cmd)<0) error=cmd;
         if(cmd==RELAUNCH && sceAppMgrLaunchAppByName(0,"main",NULL)<0) error=cmd;
-        if(cmd==OPEN_SETTINGS && sceAppMgrLaunchAppByUri(0xFFFFF,"settings_dlg:")<0) error=cmd;
+        /* A title-ID launch stops at LiveArea. Use the system apps' direct links. */
+        if(cmd==OPEN_SETTINGS || cmd==OPEN_MUSIC) {
+            const char *uri=cmd==OPEN_MUSIC?"music:":"settings_dlg:";
+            if(sceAppMgrLaunchAppByUri(0xFFFFF,uri)<0) error=cmd;
+        }
         if((cmd==START_FTP || cmd==STOP_FTP) && ftp(cmd)<0) error=cmd;
         if((cmd==START_SSH || cmd==STOP_SSH) && ssh(cmd,&port)<0) error=cmd;
         if(cmd || --refresh<=0) {

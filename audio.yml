@@ -2,7 +2,7 @@ VitaShadeAudio:
   attributes: 0
   version:
     major: 0
-    minor: 3
+    minor: 5
   main:
     start: module_start
     stop: module_stop

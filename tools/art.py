@@ -1,5 +1,5 @@
 """Regenerate the compact alpha masks. Normal builds use the checked-in header."""
-import hashlib, io, pathlib, urllib.request
+import hashlib, io, math, pathlib, urllib.request
 from PIL import Image, ImageFont, ImageDraw
 data=urllib.request.urlopen('https://raw.githubusercontent.com/google/fonts/main/ofl/lato/Lato-Bold.ttf').read()
 assert hashlib.sha256(data).hexdigest()=='8a0aace75d33794eece4b28187bfc1df0bbd2888b5d8a56e01788c8d65d16be1'
@@ -15,7 +15,14 @@ def label(name,s,sz):
     im=Image.new('L',(round(f.getlength(s))+3,sz+6))
     ImageDraw.Draw(im).text((1,sz),s,anchor='ls',font=f,fill=255)
     emit(name,im)
-label('title','Quick settings',26)
+
+# Unit vectors at 1% intervals, clockwise from the top of a hold ring.
+out.append('static const signed char ring_tip[][2] = {')
+for i in range(101):
+    angle=i*math.pi/50
+    out.append('{%d,%d},'%(round(127*math.sin(angle)),round(-127*math.cos(angle))))
+out.append('};')
+
 # Dedicated high-resolution submenu lettering, independent of the compact tile labels.
 big=ImageFont.truetype(io.BytesIO(data),24)
 for n in range(32,127):
@@ -25,26 +32,21 @@ for n in range(32,127):
 out.append('static const unsigned char *const large[] = {'+','.join('big'+str(i) for i in range(32,127))+'};')
 for key,text in [('style','Style'),('settings','Settings'),('clock','CPU profiles'),('tune','Tune clocks'),
                  ('stats','FPS stats'),('ftp','FTP server'),('ssh','SSH server'),('network','Network'),
-                 ('devices','BT devices'),('touch','Touch input'),('battery','Battery'),('storage','Storage')]:
+                 ('devices','BT devices'),('touch','Rear touch'),('battery','Battery'),('storage','Storage')]:
     label('h_'+key,text,29)
-for n,text in enumerate(('Wi-Fi','Network','BT devices','FTP server','SSH server','CPU profile','FPS counter','Screenshot','Touch input','Battery','Storage','Settings')):
-    label('t_extra'+str(n),text,20)
 f=ImageFont.truetype(io.BytesIO(data),17)
 for n in range(32,127):
     im=Image.new('L',(max(3,round(f.getlength(chr(n)))),23))
     ImageDraw.Draw(im).text((0,17),chr(n),anchor='ls',font=f,fill=255)
     emit('g'+str(n),im)
 out.append('static const unsigned char *const glyphs[] = {'+','.join('g'+str(i) for i in range(32,127))+'};')
-label('t_Airplane','Airplane mode',19)
-for text in ('Sound','Dim','Keep awake','Sleep','Bluetooth','Reboot','Power off','Brightness','Volume'):
-    label('t_'+text.split()[0],text,21)
-for name,text in [('on','On'),('off','Off'),('muted','Muted'),('na','Unavailable'),('standby','Standby'),('again','Tap again'),('limit','AVLS'),('m5','5 min'),('m15','15 min'),('m30','30 min'),('m60','1 hour'),('m120','2 hours'),
-                  ('hold','Hold to confirm'),('release','Release'),('restart','Restart'),('shutdown','Shut down'),
-                  ('error','Try again'),('air','Airplane on')]:
-    label('s_'+name,text,16)
+for key,text in [('wifi','Wi-Fi'),('bt','Bluetooth'),('cpu','CPU profile'),('battery','Battery')]:
+    label('pin_'+key,text,21)
+label('preset_fast','Performance',21)
 for i,ch in enumerate('0123456789:%-'): label('n'+str(i),ch,21)
 out.append('static const unsigned char *const digits[] = {'+','.join('n'+str(i) for i in range(13))+'};')
-for icon in ('volume','mute','dim','sun','awake','sleep','close','plane','bluetooth','reboot','off','wifi','net','phones','ftp','ssh','cpu','fps','shot','touch','battery','storage','settings'):
+actions=('play','pause','prev','next','back','forward','apply','minus','plus','gpu','bus','xbar','balance','shape')
+for icon in actions+('volume','mute','dim','sun','awake','sleep','close','plane','bluetooth','reboot','off','wifi','net','phones','ftp','ssh','cpu','fps','shot','touch','battery','storage','settings','pen','music','style'):
     k=4
     im=Image.new('L',(k*36,k*36))
     d=ImageDraw.Draw(im)
@@ -58,18 +60,19 @@ for icon in ('volume','mute','dim','sun','awake','sleep','close','plane','blueto
         else:
             line(22,13,32,23); line(22,23,32,13)
     if icon in ('dim','sun'):
-        circle(18,18,9); circle(18,18,6,0)
+        circle(18,18,8)
+        if icon=='dim': circle(18,18,6,0)
         if icon=='dim': d.pieslice(coords(11,11,25,25),90,270,fill=255)
         for x,y in [(0,14),(10,10),(14,0),(10,-10)]:
             for m in [-1,1]: line(18+m*x*.84,18+m*y*.84,18+m*x*1.17,18+m*y*1.17)
     if icon=='awake':
-        d.rounded_rectangle(coords(2,7,34,27),4*k,outline=255,width=3*k)
-        line(12,32,24,32); line(12,19,18,13,24,19)
+        circle(18,18,16); circle(18,18,13,0)
+        line(18,8,18,18,25,23)
     if icon=='sleep':
         circle(17,19,14); circle(23,13,13,0)
         line(26,4,26,14); line(21,9,31,9)
     if icon=='plane':
-        d.polygon(coords(16,3,18,1,20,3,21,13,34,21,34,24,20,20,20,29,25,32,25,34,18,33,11,34,11,32,16,29,16,20,2,24,2,21,15,13),fill=255)
+        d.polygon(coords(0,11,3,11,8,15,15,15,8,3,12,3,23,15,32,15,35,17,35,19,32,21,23,21,12,33,8,33,15,21,8,21,3,25,0,25,2,18),fill=255)
     if icon=='bluetooth':
         line(7,9,27,26,17,34,17,2,27,10,7,27)
     if icon=='reboot':
@@ -85,7 +88,7 @@ for icon in ('volume','mute','dim','sun','awake','sleep','close','plane','blueto
     def box(x,y,a,b,r=3):
         d.rounded_rectangle(coords(x,y,a,b),k*r,outline=255,width=3*k)
     if icon=='wifi':
-        for a in (9,16,23): d.arc(coords(18-a,30-a,18+a,30+a),224,316,255,width=3*k)
+        for a in (9,16,23): d.arc(coords(18-a,29-a,18+a,29+a),224,316,255,width=5*k)
         circle(18,29,2.6)
     if icon=='net':
         circle(18,18,15); circle(18,18,12,0)
@@ -103,19 +106,65 @@ for icon in ('volume','mute','dim','sun','awake','sleep','close','plane','blueto
         for i in (11,18,25):
             line(i,2,i,7); line(i,29,i,34); line(2,i,7,i); line(29,i,34,i)
     if icon=='fps':
-        line(5,4,5,31,33,31); line(9,23,16,15,22,19,32,7)
+        # A speedometer with a cutout at the bottom and a raised needle.
+        d.arc(coords(1,3,35,37),145,395,fill=255,width=3*k)
+        for a in (150,180,210,240,270,330,360,390):
+            x,y=math.cos(math.radians(a)),math.sin(math.radians(a))
+            d.line(coords(18+10*x,20+10*y,18+12.5*x,20+12.5*y),255,width=2*k)
+        d.polygon(coords(16,19,26.5,8.5,20,22),fill=255)
+        circle(18,20,3.2)
+        d.rounded_rectangle(coords(10,28,26,31),1.5*k,fill=255)
     if icon=='shot':
-        line(3,11,11,11,14,6,22,6,25,11,33,11,33,30,3,30,3,11)
-        circle(18,20,7); circle(18,20,4,0)
+        d.rounded_rectangle(coords(1,9,35,31),4*k,fill=255)
+        d.polygon(coords(7,10,12,4,24,4,29,10),fill=255)
+        circle(18,20,8,0); circle(18,20,5)
     if icon=='touch':
         d.arc(coords(4,2,22,20),140,395,255,width=2*k)
         line(13,24,13,10,17,10,17,18,29,21,27,33,14,33,6,23,9,21,13,24)
     if icon=='battery':
-        box(2,9,31,28); line(34,14,34,23); line(7,18,12,18,15,14,19,23,22,18,26,18)
+        d.rounded_rectangle(coords(1,10,31,26),3*k,outline=255,width=2*k)
+        line(34,15,34,21); d.rounded_rectangle(coords(5,14,15,22),k,fill=255)
     if icon=='storage':
-        box(3,5,33,16); box(3,20,33,31); circle(26,10,1.7); circle(26,25,1.7)
+        box(1,6,35,30,5); line(2,20,34,20); line(8,25,14,25); circle(27,25,1.6)
+    if icon=='pen':
+        d.polygon(coords(6,30,9,22,23,8,29,14,15,28),fill=255)
+        line(26,6,31,11)
     if icon=='settings':
+        for a in range(10):
+            x,y=math.cos(math.pi*a/5),math.sin(math.pi*a/5)
+            d.line(coords(18+10*x,18+10*y,18+17*x,18+17*y),fill=255,width=5*k)
+        circle(18,18,14); circle(18,18,6,0)
+    if icon=='music':
+        d.polygon(coords(11,7,30,3,30,10,11,14),fill=255)
+        for x,y in [(12,28),(29,24)]:
+            line(x,y,x,y-19)
+            d.ellipse(coords(x-10,y-5,x+1,y+4),fill=255)
+    if icon=='play': d.polygon(coords(9,4,32,18,9,32),fill=255)
+    if icon=='pause':
+        for x in (8,21): d.rounded_rectangle(coords(x,5,x+7,31),2*k,fill=255)
+    if icon in ('prev','next'):
+        d.polygon(coords(5,5,26,18,5,31),fill=255)
+        d.rounded_rectangle(coords(26,5,31,31),2*k,fill=255)
+        if icon=='prev': im=im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    if icon=='style':
         for y,x in [(8,12),(18,24),(28,16)]:
             line(2,y,33,y); circle(x,y,5); circle(x,y,2,0)
-    emit('i_'+icon,im.resize((36,36),Image.Resampling.LANCZOS))
+    if icon=='back': line(20,6,8,18,20,30); line(8,18,32,18)
+    if icon=='forward': line(16,6,28,18,16,30); line(4,18,28,18)
+    if icon=='apply': line(4,18,14,28,32,8)
+    if icon in ('minus','plus'): line(4,18,32,18)
+    if icon=='plus': line(18,4,18,32)
+    if icon=='gpu':
+        box(3,5,33,25); line(18,25,18,31); line(9,31,27,31)
+    if icon=='bus':
+        line(3,11,31,11,24,4); line(33,25,5,25,12,32)
+    if icon=='xbar':
+        line(5,5,31,31,31,21); line(31,5,5,31,5,21)
+        line(5,31,15,31); line(31,31,21,31)
+    if icon=='balance':
+        for x,y in [(6,20),(17,11),(28,4)]: d.rounded_rectangle(coords(x-3,y,x+3,32),2*k,fill=255)
+    if icon=='shape': box(4,4,32,32,8)
+    if icon in actions+('music','wifi','off','touch','awake','fps','style','cpu','reboot','battery','net','bluetooth','ftp','ssh'):
+        emit('small_'+icon,im.resize((24,24),Image.Resampling.LANCZOS))
+    if icon not in actions: emit('i_'+icon,im.resize((36,36),Image.Resampling.LANCZOS))
 (pathlib.Path(__file__).resolve().parents[1]/'src/art.h').write_text('\n'.join(out)+'\n')

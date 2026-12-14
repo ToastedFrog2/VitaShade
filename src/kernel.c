@@ -215,7 +215,7 @@ static void paint(const SceDisplayFrameBuf *fb) {
     unsigned crop=PANEL-v.reveal;
     if(reuse) {
         refresh_panel(&cache,&v,canvas);
-        if(w==WIDTH && h==HEIGHT && fb->pitch==WIDTH && !v.prefs.opacity && rows) {
+        if(w==WIDTH && h==HEIGHT && fb->pitch==WIDTH && rows) {
             if(ksceKernelCopyToUser(base,canvas+crop*WIDTH,rows*WIDTH*4)>=0)
                 atomic_fetch_add(&draw_count,1);
             return;
@@ -229,16 +229,6 @@ static void paint(const SceDisplayFrameBuf *fb) {
             if(w==WIDTH) src=line;
             else for(unsigned j=0;j<w;j++) scanline[j]=line[(j*stride)>>16];
         } else scaled_row(&v,i,w,h,scanline);
-        static uint32_t back[WIDTH];
-        if(v.prefs.opacity && ksceKernelCopyFromUser(back,base+i*fb->pitch,w*4)>=0) {
-            unsigned b=v.prefs.opacity==1?5:10,a=32-b;
-            for(unsigned j=0;j<w;j++) {
-                uint32_t c=src[j],d=back[j];
-                scanline[j]=0xff000000|(((((c&0xff00ff)*a+(d&0xff00ff)*b)>>5))&0xff00ff)|
-                    ((((c&0xff00)*a+(d&0xff00)*b)>>5)&0xff00);
-            }
-            src=scanline;
-        }
         if(ksceKernelCopyToUser(base+i*fb->pitch,src,w*4)<0) return;
     }
     if(rows) atomic_fetch_add(&draw_count,1);
@@ -275,12 +265,14 @@ static void read_radios(View *v) {
     v->wifi=read_switch("/CONFIG/NET","wifi_flag");
     v->flight=read_switch("/CONFIG/SYSTEM","flight_mode");
     v->bluetooth=read_switch("/CONFIG/BT","bt_enable");
+    if(!wifi_is_on(v)) v->ip=0;
 }
 static unsigned radio_sent;
 static void toggle_radio(Shade *s,unsigned now) {
     View *v=&s->v;
     int tile=s->radio;
     s->radio=NONE;
+    if(v->wifi_pending) return;
     bool flight=tile==FLIGHT;
     bool wifi=tile==WIFI;
     int *current=flight?&v->flight:wifi?&v->wifi:&v->bluetooth;
@@ -291,11 +283,16 @@ static void toggle_radio(Shade *s,unsigned now) {
         /* Send the desired state, so delayed input cannot invert a later change. */
         int cmd=wifi?(before?WIFI_OFF:WIFI_ON):(before?BT_OFF:BT_ON);
         int empty=0;
+        if(wifi) atomic_store(&wifi_ack,WIFI_IDLE);
         if(!atomic_compare_exchange_strong(&network_command,&empty,cmd)) {
             v->radio_error=tile;
             s->failed=now;
         } else {
             radio_sent=now;
+            if(wifi) {
+                v->wifi_pending=true;
+                v->ip=0;
+            }
             v->radio_error=NONE;
         }
         return;
@@ -309,6 +306,7 @@ static void toggle_radio(Shade *s,unsigned now) {
 }
 static void refresh(Shade *s) {
     read_radios(&s->v);
+    read_clocks(&s->v);
     s->v.remaining=kscePowerGetBatteryLifeTime();
     s->v.battery=kscePowerGetBatteryLifePercent();
     s->v.charging=kscePowerIsBatteryCharging()>0;
@@ -347,7 +345,8 @@ static Shade ui;
 static int worker(SceSize len,void *arg) {
     Shade *s=&ui;
     init_shade(s);
-    preferences(&s->v,false);
+    load_preferences(s);
+    s->v.rear_locked=s->v.rear_off=rear_preference(false,false);
     Preferences saved=s->v.prefs;
     bool bench=ksceIoRemove(BENCH)>=0;
     unsigned idle_start=0,idle_frames=0;
@@ -369,14 +368,14 @@ static int worker(SceSize len,void *arg) {
     int demo=0;
     unsigned gestures=0,opened=0,closed=0;
     bool was_open=false,previewing=false;
-    report("VitaShade 0.4.3: display, touch, shell PID",hooks[FRAME],hooks[PEEK],ksceKernelSysrootGetShellPid());
+    report("VitaShade 0.5.0: display, touch, shell PID",hooks[FRAME],hooks[PEEK],ksceKernelSysrootGetShellPid());
     unsigned radio_check=0,changes=0;
     bool page_logged=false,ps_down=false,corner_logged=false;
     while(atomic_load(&running)) {
         unsigned us=ksceKernelGetSystemTimeLow();
         unsigned elapsed=us-prev;
         carry+=elapsed; prev=us;
-        if(elapsed>1000000u) { s->v.rear_locked=false; atomic_store(&rear_lock,0); }
+        if(elapsed>1000000u) { s->v.rear_locked=s->v.rear_off; s->v.seconds=0; atomic_store(&rear_lock,s->v.rear_off); }
         if(elapsed>1000000u && (s->v.timer || captures(s))) {
             dismiss(s); s->v.reveal=0; s->v.timer=TIMER_OFF; s->power=NONE;
         }
@@ -412,7 +411,7 @@ static int worker(SceSize len,void *arg) {
         if(got!=1 || t.reportNum>SCE_TOUCH_MAX_REPORT) {
             if(++errors>=15) {
                 atomic_store(&ready,0);
-                s->v.rear_locked=false; atomic_store(&rear_lock,0);
+                s->v.rear_locked=s->v.rear_off; s->v.seconds=0; atomic_store(&rear_lock,s->v.rear_off);
                 atomic_store(&block,0);
                 dismiss(s);
                 s->mode=IDLE; s->v.reveal=0; s->power=NONE;
@@ -541,6 +540,15 @@ static int worker(SceSize len,void *arg) {
             previewing=false;
         }
         atomic_store(&block,captures(s));
+        if(s->save_rear) {
+            if(!rear_preference(true,s->v.rear_off)) {
+                s->v.rear_locked=s->v.rear_off=rear_preference(false,false);
+                s->v.seconds=0;
+                s->v.radio_error=TOUCHPAD;
+                s->failed=now;
+            }
+            s->save_rear=false;
+        }
         atomic_store(&rear_lock,s->v.rear_locked);
         View *v=&s->v;
         /* Only poll the RTC while drawing. Audio stalls must never blank the
@@ -567,7 +575,7 @@ static int worker(SceSize len,void *arg) {
             }
         }
         if(s->save_prefs) {
-            if(preferences(v,true)) saved=v->prefs;
+            if(save_preferences(v)) saved=v->prefs;
             else {
                 v->prefs=saved;
                 if(v->detail!=STYLE) v->detail=EDIT;
@@ -587,6 +595,7 @@ static int worker(SceSize len,void *arg) {
             if(checked && hooks[RX]>=0) v->rx=down/span;
             if(checked && hooks[TX]>=0) v->tx=up/span;
             if(v->reveal) {
+                if(!v->detail) read_clocks(v);
                 v->remaining=kscePowerGetBatteryLifeTime();
                 v->battery=kscePowerGetBatteryLifePercent();
                 v->charging=kscePowerIsBatteryCharging()>0;
@@ -595,7 +604,7 @@ static int worker(SceSize len,void *arg) {
         if(v->reveal) {
             int info=atomic_load(&network_state);
             v->ssh=(info&3)-1; v->ftp=(info>>2)-1;
-            v->ip=atomic_load(&ip_address); v->port=atomic_load(&ssh_port);
+            v->ip=wifi_is_on(v)?atomic_load(&ip_address):0; v->port=atomic_load(&ssh_port);
             if(info && !service_logged) {
                 report("FTP module, SSH listener, IP ready",v->ftp,v->ssh,!!v->ip);
                 service_logged=true;
@@ -604,7 +613,7 @@ static int worker(SceSize len,void *arg) {
         int failed=atomic_exchange(&network_error,0);
         if(failed) {
             v->radio_error=failed<=STOP_FTP?FTP:failed<=STOP_SSH?SSH:failed<=RELAUNCH?SETTINGS:
-                           failed<=WIFI_OFF?WIFI:BLUETOOTH;
+                           failed<=WIFI_OFF?WIFI:failed==OPEN_MUSIC?MUSIC:BLUETOOTH;
             s->failed=now;
         }
         if(s->action==SHOT && !v->reveal && s->mode==IDLE) {
@@ -613,11 +622,11 @@ static int worker(SceSize len,void *arg) {
                 v->shot=request_image(now);
                 shot_delay=0; s->action=NONE;
             }
-        } else if((s->action==SETTINGS || s->action==SHELL) && !v->reveal) {
+        } else if((s->action==MUSIC_APP || s->action==SETTINGS || s->action==SHELL) && !v->reveal) {
             if(s->action==SHELL && ksceAppMgrIsExclusiveProcessRunning()) atomic_store(&network_error,RELAUNCH);
-            else atomic_store(&network_command,s->action==SETTINGS?OPEN_SETTINGS:RELAUNCH);
+            else atomic_store(&network_command,s->action==MUSIC_APP?OPEN_MUSIC:s->action==SETTINGS?OPEN_SETTINGS:RELAUNCH);
             s->action=NONE;
-        } else if(s->action && s->action!=SHOT && s->action!=SETTINGS && s->action!=SHELL) {
+        } else if(s->action && s->action!=SHOT && s->action!=MUSIC_APP && s->action!=SETTINGS && s->action!=SHELL) {
             s->failed=now;
             if(s->action==PROFILE || s->action==TUNE) profile(v,s->action==TUNE);
             if(s->action==RESET_CLOCK) reset_selected(v);
@@ -646,7 +655,16 @@ static int worker(SceSize len,void *arg) {
             if(changes++<4) report("airplane, bluetooth, error",s->v.flight,s->v.bluetooth,s->v.radio_error);
             radio_check=now;
         }
-        if(radio_sent && now-radio_sent>=1200) {
+        /* Do not display the old IP or accept a second tap between the
+         * command being picked up and the shell publishing its readback. */
+        if(v->wifi_pending && atomic_load(&wifi_ack)==WIFI_REPORTED) {
+            v->wifi_pending=false;
+            radio_sent=0;
+            read_radios(v);
+            if(wifi_is_on(v)) v->ip=atomic_load(&ip_address);
+            radio_check=now;
+        }
+        if((radio_sent || v->wifi_pending) && now-radio_sent>=1200) {
             radio_sent=0;
             int pending=atomic_load(&network_command);
             if(pending>=WIFI_ON && pending<=BT_OFF &&
@@ -654,11 +672,23 @@ static int worker(SceSize len,void *arg) {
                 v->radio_error=pending<=WIFI_OFF?WIFI:BLUETOOTH;
                 s->failed=now;
             }
+            if(v->wifi_pending) {
+                v->wifi_pending=false;
+                read_radios(v);
+                v->radio_error=WIFI;
+                s->failed=now;
+                radio_check=now;
+            }
         }
-        if(s->v.reveal && now-radio_check>=750 && atomic_load(&network_command)<WIFI_ON) {
+        if(v->reveal && !v->wifi_pending && now-radio_check>=750 && atomic_load(&network_command)<WIFI_ON) {
             read_radios(&s->v);
             radio_check=now;
         }
+        int before_wifi=v->networks.status;
+        poll_wifi(s,now);
+        poll_music(s,now);
+        if(now<180000 && v->networks.status && v->networks.status!=before_wifi)
+            report("Wi-Fi result, count, connected",v->networks.status,v->networks.count,!!v->networks.connected);
         if(s->page && s->mode==OPEN && !page_logged && changes<4) {
             report("page two: airplane, bluetooth, BT hardware",s->v.flight,s->v.bluetooth,ksceBtGetConfiguration());
             page_logged=true; ++changes;

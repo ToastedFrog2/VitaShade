@@ -18,6 +18,7 @@ static SceUID hooks[HOOKS],thread=-1;
 static atomic_int running,block,ready,visible;
 static atomic_uint frame_count,draw_count,submissions;
 static atomic_int rear_lock,counter;
+static atomic_int paused,notice;
 #include "extras.h"
 #include "capture.h"
 static atomic_uint front_sample,front_seq;
@@ -37,7 +38,7 @@ int shadeFront(int count,int id,int x,int y) {
     SceUID pid=ksceKernelSysrootGetShellPid();
     if(pid>0 && pid==ksceKernelGetProcessId()) {
         atomic_store(&shell_reader,ksceKernelGetThreadId());
-        if(count>0 && count<=8 && (unsigned)x<1920 && (unsigned)y<1088) {
+        if(count>0 && count<=8 && !atomic_load(&paused) && (unsigned)x<1920 && (unsigned)y<1088) {
             remember(count,id,x,y);
             atomic_fetch_add(&shell_samples,1);
         }
@@ -114,6 +115,7 @@ int shadeExchange(int minutes,int volume,int cap) {
 }
 
 static int filter(unsigned port,SceTouchData *buf,unsigned n,int got) {
+    if(atomic_load_explicit(&paused,memory_order_relaxed)) return got;
     if(port<=SCE_TOUCH_PORT_BACK && got>0 && (unsigned)got<=n && n<=64 &&
        buf) {
         /* The foreground process can receive front contact data even when
@@ -193,7 +195,16 @@ static void publish(const View *v) {
     atomic_store(&visible,v->reveal!=0);
     atomic_flag_clear(&publishing);
 }
-static void paint(const SceDisplayFrameBuf *fb) {
+static void paint(const SceDisplayFrameBuf *fb,int message) {
+    if(message) {
+        uint32_t *base=(uint32_t *)fb->base+12*fb->pitch+(fb->width-NOTICE_W)/2;
+        for(int y=0;y<NOTICE_H;y++) {
+            int dx=notice_row(message>0,y,scanline);
+            if(ksceKernelCopyToUser(base+y*fb->pitch+dx,scanline+dx,(NOTICE_W-2*dx)*4)<0) break;
+        }
+        return;
+    }
+    if(atomic_load(&paused)) return;
     if(atomic_flag_test_and_set(&publishing)) return;
     static View v;
     v=published;
@@ -234,7 +245,8 @@ static void paint(const SceDisplayFrameBuf *fb) {
     if(rows) atomic_fetch_add(&draw_count,1);
 }
 static int frame(int head,int index,const SceDisplayFrameBuf *fb,int sync) {
-    bool drawing=atomic_load_explicit(&visible,memory_order_relaxed) ||
+    int message=atomic_load_explicit(&notice,memory_order_relaxed);
+    bool drawing=message || atomic_load_explicit(&visible,memory_order_relaxed) ||
         atomic_load_explicit(&counter,memory_order_relaxed) ||
         atomic_load_explicit(&capture_state,memory_order_relaxed)==REQUESTED;
     if((drawing || !atomic_load_explicit(&ready,memory_order_relaxed) ||
@@ -249,7 +261,7 @@ static int frame(int head,int index,const SceDisplayFrameBuf *fb,int sync) {
             atomic_fetch_add(&submissions,1);
             bool timing=atomic_load_explicit(&measure,memory_order_relaxed);
             unsigned t0=timing?ksceKernelGetSystemTimeLow():0;
-            paint(fb);
+            paint(fb,message);
             if(timing) atomic_fetch_add(&paint_us,ksceKernelGetSystemTimeLow()-t0);
             atomic_flag_clear(&painting);
         }
@@ -368,14 +380,17 @@ static int worker(SceSize len,void *arg) {
     int demo=0;
     unsigned gestures=0,opened=0,closed=0;
     bool was_open=false,previewing=false;
-    report("VitaShade 0.5.0: display, touch, shell PID",hooks[FRAME],hooks[PEEK],ksceKernelSysrootGetShellPid());
+    report("VitaShade 0.5.1: display, touch, shell PID",hooks[FRAME],hooks[PEEK],ksceKernelSysrootGetShellPid());
     unsigned radio_check=0,changes=0;
     bool page_logged=false,ps_down=false,corner_logged=false;
+    Shortcut shortcut={0};
+    const unsigned combo=SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER|SCE_CTRL_SELECT;
+    unsigned notice_at=0;
     while(atomic_load(&running)) {
         unsigned us=ksceKernelGetSystemTimeLow();
         unsigned elapsed=us-prev;
         carry+=elapsed; prev=us;
-        if(elapsed>1000000u) { s->v.rear_locked=s->v.rear_off; s->v.seconds=0; atomic_store(&rear_lock,s->v.rear_off); }
+        if(elapsed>1000000u) { s->v.rear_locked=s->v.rear_off; s->v.seconds=0; atomic_store(&rear_lock,!shortcut.disabled && s->v.rear_off); }
         if(elapsed>1000000u && (s->v.timer || captures(s))) {
             dismiss(s); s->v.reveal=0; s->v.timer=TIMER_OFF; s->power=NONE;
         }
@@ -397,6 +412,42 @@ static int worker(SceSize len,void *arg) {
             report("network counters, wifi",hooks[RX],hooks[TX],s->v.wifi);
             report("touch ready, shell polls, frames",atomic_load(&ready),atomic_load(&heartbeat),atomic_load(&frame_count));
             report("airplane, bluetooth, BT hardware",s->v.flight,s->v.bluetooth,ksceBtGetConfiguration());
+        }
+        /* Peek before touch sampling so the shortcut still works if the
+         * touchscreen stops reporting. Leave all button reports untouched. */
+        SceCtrlData pad;
+        bool have_pad=ksceCtrlPeekBufferPositive(0,&pad,1)>0;
+        if(have_pad && shortcut_update(&shortcut,now,(pad.buttons&combo)==combo)) {
+            if(shortcut.disabled) {
+                atomic_store(&paused,1);
+                atomic_store(&block,0);
+                atomic_store(&rear_lock,0);
+                atomic_store(&visible,0);
+                atomic_store(&counter,0);
+                pause_shade(s);
+                apply(s);
+                poll_wifi(s,now);
+                poll_music(s,now);
+                demo=0; shot_delay=0;
+                previewing=was_open=check_audio=ps_down=false;
+                int pending=REQUESTED;
+                atomic_compare_exchange_strong(&capture_state,&pending,FAILED);
+            } else {
+                /* Discard old foreground samples, including a partial pull. */
+                seq=atomic_load(&front_seq);
+                last_contact=now-25u;
+                atomic_store(&rear_lock,s->v.rear_off);
+                atomic_store(&paused,0);
+            }
+            notice_at=now;
+            atomic_store(&notice,shortcut.disabled?-1:1);
+        }
+        if(atomic_load(&notice) && now-notice_at>=1100u) atomic_store(&notice,0);
+        if(shortcut.disabled) {
+            manage_canvas(false);
+            if(atomic_load(&capture_state)!=EMPTY) finish_image(now);
+            ksceKernelDelayThread(33333);
+            continue;
         }
         if(!sampling) {
             if(!atomic_load(&frame_count) || ksceTouchSetSamplingState(0,SCE_TOUCH_SAMPLING_STATE_START)<0) {
@@ -440,11 +491,9 @@ static int worker(SceSize len,void *arg) {
             report("front touch detected, foreground samples, count",1,seq,t.reportNum);
         }
         atomic_store(&ready,1);
-        /* Only observe button state while the overlay is present. No input
-         * interception or changes to Sony's hold interval. */
+        /* Observe PS without changing Sony's hold interval. */
         if(captures(s)) {
-            SceCtrlData pad;
-            if(ksceCtrlPeekBufferPositive(0,&pad,1)>0) {
+            if(have_pad) {
                 bool pressed=(pad.buttons&SCE_CTRL_PSBUTTON)!=0;
                 if(pressed && !ps_down) { dismiss(s); s->power=NONE; }
                 ps_down=pressed;
@@ -646,9 +695,9 @@ static int worker(SceSize len,void *arg) {
             report("performance menu before, after, profile",detail,v->detail,v->profile);
         detail=v->reveal?v->detail:NONE;
         if(previously_hidden && s->v.reveal) {
+            atomic_store(&notice,0);
             refresh(s);
-            SceCtrlData initial;
-            ps_down=ksceCtrlPeekBufferPositive(0,&initial,1)>0 && (initial.buttons&SCE_CTRL_PSBUTTON);
+            ps_down=have_pad && (pad.buttons&SCE_CTRL_PSBUTTON);
         }
         if(s->radio) {
             toggle_radio(s,now);
@@ -748,6 +797,7 @@ static int worker(SceSize len,void *arg) {
 }
 
 static void cleanup(void) {
+    atomic_store(&notice,0);
     atomic_store(&ready,0);
     atomic_store(&block,0);
     atomic_store(&visible,0);

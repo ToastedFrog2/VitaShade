@@ -1,10 +1,10 @@
-# VitaShade v0.5.0
+# VitaShade v0.5.1
 
 *Updated December 14, 2026*
 
 Swipe down from the top of the PS Vita screen to adjust brightness and volume, toggle Wi-Fi and open other quick settings. VitaShade is a kernel plugin for handheld PS Vita systems running taiHEN. It’s still in active development.
 
-[**Download VitaShade v0.5.0**](https://github.com/ToastedFrog2/VitaShade/releases/download/v0.5.0/VitaShade-v0.5.0.zip) · [Installation](#manual-installation) · [Using the panel](#using-the-panel)
+[**Download VitaShade v0.5.1**](https://github.com/ToastedFrog2/VitaShade/releases/download/v0.5.1/VitaShade-v0.5.1.zip) · [Installation](#manual-installation) · [Using the panel](#using-the-panel)
 
 ![VitaShade on LiveArea showing a Wi-Fi hold, four shortcut pages, Music controls and a swipe up from below the panel](preview.gif)
 
@@ -14,7 +14,7 @@ The ring shows where to touch. The demo uses sample networks, music and device r
 
 **Already installed?** Replace both plugin files in `ur0:tai/` and reboot. Keep your existing `config.txt` entries.
 
-1. Extract `VitaShade-v0.5.0.zip` and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
+1. Extract `VitaShade-v0.5.1.zip` and copy `VitaShade.skprx` and `VitaShadeAudio.suprx` to `ur0:tai/`.
 2. Use `ux0:tai/config.txt` if it exists, otherwise `ur0:tai/config.txt`. Back up the file, then open it in VitaShell.
 3. Add each path under its matching heading. Keep existing entries and only add a heading if it’s missing.
 
@@ -40,6 +40,10 @@ VitaShade controls two separately installed services. Neither server is included
 Follow the installation instructions on each server’s project page. Missing or incompatible helpers can make a tile unavailable. A second tap confirms a server change. Stopping a server can interrupt transfers or disconnect your current session. FTP is unencrypted, so use it only on a trusted network. VitaShade does not change the servers’ startup configuration, credentials or authentication settings.
 
 ## Using the panel
+
+Press **L + R + Select** together to turn VitaShade off. Release the buttons and press them again to turn it back on. A brief message confirms each change. VitaShade starts enabled after a reboot.
+
+Turning VitaShade off closes the panel, hides the FPS counter, restores rear touch and cancels the Keep awake and rear touch timers. Your tile layout and saved rear touch preference stay intact.
 
 On LiveArea and the lock screen, the rightmost 160 pixels of the top edge are reserved for notifications and unlocking. In games, the full top edge is available.
 

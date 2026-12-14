@@ -691,6 +691,19 @@ void fps_row(int fps,int y,uint32_t *pixels) {
     bar(r,0,92,BASE);
     number(r,10,4,fps," FPS",MINT);
 }
+/* Copy only the solid part of each rounded row over the current frame. */
+int notice_row(bool enabled,int y,uint32_t *pixels) {
+    if((unsigned)y>=NOTICE_H) return NOTICE_W/2;
+    Row r={pixels,y,false,0};
+    int edge=y<NOTICE_H/2?y:NOTICE_H-1-y;
+    int inset=0, radius=NOTICE_H/2;
+    while((radius-inset)*(radius-inset)+(radius-edge)*(radius-edge)>radius*radius)
+        ++inset;
+    bar(r,0,NOTICE_W,BASE);
+    pill(r,19,13,12,12,6,enabled?MINT:ORANGE);
+    caption(r,106,7,enabled?"VitaShade on":"VitaShade off",WHITE);
+    return inset;
+}
 enum { TOP=1, PINS=2, STRIP=4, LEVELS=8, HANDLE=16, FULL=31 };
 static void render_band(const View *v,int y,uint32_t *pixels,unsigned bands) {
     Row r={pixels,y,false,0};

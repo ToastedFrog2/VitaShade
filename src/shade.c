@@ -181,6 +181,31 @@ void dismiss(Shade *s) {
     s->mode=CLOSING;
     s->v.confirm=NONE;
 }
+/* Only feed valid controller samples. A single dropped button report
+ * must not turn one long press into a second toggle. */
+bool shortcut_update(Shortcut *key,uint32_t ms,bool pressed) {
+    if(!pressed) {
+        if(ms-key->last_down>=50u) key->held=false;
+        return false;
+    }
+    key->last_down=ms;
+    if(key->held) return false;
+    key->held=true;
+    key->disabled=!key->disabled;
+    return true;
+}
+void pause_shade(Shade *s) {
+    /* Cancel even a confirmed power action waiting for the closing animation.
+     * PASS waits for fingers already on the glass to lift when resuming. */
+    dismiss(s);
+    s->mode=PASS;
+    s->action=s->power=s->radio=NONE;
+    s->v.detail=s->v.reveal=s->page=s->v.offset=0;
+    s->v.timer=TIMER_OFF;
+    s->v.rear_locked=s->v.rear_off;
+    s->v.seconds=0;
+    s->skip_sample=true;
+}
 static void volume(Shade *s, int n) {
     if(s->v.volume<0 || s->v.audio_offline) return;
     if(n==0 && s->v.volume>0) s->old_volume=s->v.volume;
@@ -506,6 +531,11 @@ void step(Shade *s,uint32_t ms,int count,int id,int x,int y,bool app_in_front) {
     }
     bool slider=s->target==LIGHT || s->target==AUDIO;
     if(!count) {
+        /* Foreground touch reports can skip a few polls once capture begins.
+         * Keep the initial pull pending without fabricating a contact or
+         * delaying release of a completed pull, slider, or tile. */
+        if((s->mode==TRACK || s->mode==DRAG) && v->reveal<PULL && ms-s->last<60u)
+            return;
         /* Apply a slider tap on release so swiping up over it changes nothing. */
         if(s->mode==PRESS && slider) {
             s->mode=SLIDING;

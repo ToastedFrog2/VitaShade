@@ -410,7 +410,48 @@ static void swipe_and_music_checks(void) {
     tap(810,260); assert(s.action==MUSIC_APP && s.mode==CLOSING);
     s=(Shade){0}; ms=0;
 }
+static void shortcut_checks(void) {
+    Shortcut key={0};
+    assert(!shortcut_update(&key,10,false));
+    assert(shortcut_update(&key,20,true) && key.disabled);
+    for(unsigned i=21;i<3000;i+=17) assert(!shortcut_update(&key,i,true));
+    assert(!shortcut_update(&key,3002,false));
+    assert(!shortcut_update(&key,3019,true) && key.disabled);
+    assert(!shortcut_update(&key,3100,false));
+    assert(shortcut_update(&key,3140,true) && !key.disabled);
+    assert(!shortcut_update(&key,0xfffffff0u,true));
+    assert(!shortcut_update(&key,50,false));
+    assert(shortcut_update(&key,70,true) && key.disabled);
+
+    Shade panel={0};
+    init_shade(&panel);
+    panel.mode=PRESS; panel.v.reveal=PANEL; panel.v.detail=POWER_MENU;
+    panel.target=panel.v.confirm=panel.v.pressed=REBOOT;
+    panel.v.progress=93; panel.power=REBOOT; panel.radio=WIFI; panel.action=SHOT;
+    panel.v.timer=TIMER_15; panel.v.fps_on=true;
+    panel.v.rear_locked=true; panel.v.seconds=21;
+    pause_shade(&panel);
+    assert(!captures(&panel) && !panel.v.reveal && !panel.v.detail);
+    assert(!panel.power && !panel.action && !panel.radio && !panel.v.timer);
+    assert(!panel.target && !panel.v.pressed && !panel.v.progress && !panel.v.confirm);
+    assert(!panel.v.rear_locked && !panel.v.seconds && panel.v.fps_on);
+    step(&panel,100,1,4,400,2,false); step(&panel,117,1,4,400,200,false);
+    assert(!captures(&panel));
+    step(&panel,134,0,0,0,0,false);
+    step(&panel,151,1,5,400,2,false); step(&panel,168,1,5,400,200,false);
+    assert(panel.mode==DRAG && panel.v.reveal==198);
+    panel.v.rear_off=true;
+    pause_shade(&panel);
+    assert(!captures(&panel) && !panel.v.reveal && panel.v.rear_off && panel.v.rear_locked);
+    uint32_t row[NOTICE_W];
+    for(int y=0;y<NOTICE_H;y++) for(int on=0;on<2;on++) {
+        int dx=notice_row(on,y,row);
+        assert(dx>=0 && dx<NOTICE_W/2);
+        for(int x=dx;x<NOTICE_W-dx;x++) assert((row[x]>>24)==255);
+    }
+}
 static void check(void) {
+    shortcut_checks();
     dismissal_checks();
     swipe_and_music_checks();
     hold_checks();
@@ -426,6 +467,23 @@ static void check(void) {
     assert(s.mode==IDLE);
     touch(1,100,1); ms+=700; touch(1,100,200); up(); assert(s.mode==IDLE);
     pull(900,60); assert(!captures(&s));
+    /* Same finger resumes after missing polls, both before and after capture. */
+    touch(1,475,5); up(); up();
+    assert(s.mode==TRACK && !captures(&s));
+    touch(1,475,43); up(); up();
+    assert(s.mode==DRAG && s.v.reveal==38);
+    touch(1,475,180); up(); assert(s.mode==OPENING);
+    settle(); assert(s.mode==OPEN && s.v.reveal==PANEL);
+    tap(480,475); settle(); assert(s.mode==IDLE);
+    /* A real short pull still closes, even across unsigned clock wrap. */
+    ms=0xffffffd0u;
+    touch(1,475,5); touch(1,475,43); settle();
+    assert(s.mode==IDLE && !s.v.reveal);
+    touch(1,475,5); touch(1,475,43); up();
+    step(&s,ms+=17,1,8,475,165,false);
+    settle(); assert(s.mode==IDLE && !s.v.reveal);
+    touch(1,475,5); touch(1,475,43); up(); touch(2,475,160);
+    settle(); assert(s.mode==IDLE && !s.v.reveal);
     touch(1,450,54); touch(1,500,193); settle(); assert(s.mode==OPEN);
     tap(800,430); settle(); assert(!captures(&s));
     touch(1,400,3); touch(1,400,120); assert(s.v.reveal==117 && captures(&s));

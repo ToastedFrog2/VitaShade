@@ -92,6 +92,14 @@ typedef struct {
 } PanelCache;
 int refresh_panel(PanelCache *cache,const View *v,uint32_t *canvas);
 void init_shade(Shade *s);
+typedef struct {
+    bool held, disabled;
+    uint32_t last_down;
+} Shortcut;
+bool shortcut_update(Shortcut *key,uint32_t ms,bool pressed);
+void pause_shade(Shade *s);
+enum { NOTICE_W=190, NOTICE_H=38 };
+int notice_row(bool enabled,int y,uint32_t *pixels);
 static inline bool in_system_corner(int x,int y) {
     return x>=SYSTEM_CORNER_X && y<=EDGE;
 }
